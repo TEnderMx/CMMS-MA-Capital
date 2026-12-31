@@ -33,7 +33,6 @@ from app.mobile_ppm import MobilePPMAccess
 from app.repositories import ToolkitRepository
 from app.services import ToolkitService
 
-ALL_BRANCHES = "All branches"
 NAVIGATION = [
     ("", [("Overview", AnalysisTab)]),
     (
@@ -177,7 +176,7 @@ def launch_app() -> None:
     )
     root.minsize(1060, 660)
     root.configure(fg_color=COLORS["window"])
-    ctx = AppContext(root=root, repo=repo, service=service)
+    ctx = AppContext(root=root, repo=repo, service=service, branch=BRANCHES[0])
 
     shell = ctk.CTkFrame(root, fg_color="transparent", corner_radius=0)
     shell.pack(fill="both", expand=True)
@@ -213,7 +212,7 @@ def launch_app() -> None:
     branch_label.pack(fill="x", padx=22, pady=(0, 4))
     branch_box = ctk.CTkComboBox(
         sidebar,
-        values=[ALL_BRANCHES, *BRANCHES],
+        values=list(BRANCHES),
         width=194,
         height=34,
         corner_radius=8,
@@ -227,7 +226,7 @@ def launch_app() -> None:
         font=ctk.CTkFont(family=FONT, size=12),
         state="readonly",
     )
-    branch_box.set(ALL_BRANCHES)
+    branch_box.set(BRANCHES[0])
     branch_box.pack(padx=18, fill="x", pady=(0, 12))
 
     nav = ctk.CTkScrollableFrame(
@@ -278,7 +277,7 @@ def launch_app() -> None:
             box.set(value)
 
     def _apply_branch() -> None:
-        ctx.branch = "" if branch_box.get() == ALL_BRANCHES else branch_box.get()
+        ctx.branch = branch_box.get()
         for name, page in page_instances.items():
             filter_names = {
                 "Inventory": ("f_branch",),
@@ -324,7 +323,7 @@ def launch_app() -> None:
             page_frames[name] = frame
             page_instances[name] = page
             ctx.tabs.append(page)
-            ctx.branch = "" if branch_box.get() == ALL_BRANCHES else branch_box.get()
+            ctx.branch = branch_box.get()
             _apply_branch()
         page_frames[name].pack(fill="both", expand=True)
         current_page = name

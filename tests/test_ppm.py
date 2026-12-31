@@ -8,12 +8,15 @@ import urllib.parse
 from pathlib import Path
 from unittest.mock import patch
 
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 
-from app.admin_auth import set_admin_password
+from app.admin_auth import add_ppm_user
 from app.database import get_connection, initialize_database
+from app.device_cards import render_device_cards
 from app.mobile_ppm import MobilePPMAccess
 from app.ppm_import import apply_ppm_import, preview_ppm_import, read_ppm_plan
+from app.ppm_print import create_monthly_checklist
+from app.repositories import ToolkitRepository
 
 
 def _make_plan(path: Path, second_month: str = "Jul") -> None:
@@ -145,6 +148,55 @@ class PPMImportTests(unittest.TestCase):
         self.assertTrue(any("CA-OP-GB-001" in warning for warning in plan.warnings))
         self.assertTrue(any("calendar totals do not match" in warning for warning in plan.warnings))
 
+    def test_monthly_print_checklist_matches_reference_columns(self) -> None:
+        with get_connection(self.db) as conn:
+            apply_ppm_import(conn, self.workbook, "Capital")
+            output = create_monthly_checklist(
+                ToolkitRepository(conn), 2030, 1, self.root / "printed" / "checklist.xlsx"
+            )
+        workbook = load_workbook(output, read_only=False, data_only=True)
+        sheet = workbook["Monthly Checklist"]
+        headers = [sheet.cell(5, column).value for column in range(1, 10)]
+        total = sheet["E3"].value
+        asset_code = sheet["E6"].value
+        done_field = sheet["G6"].value
+        orientation = sheet.page_setup.orientation
+        workbook.close()
+        self.assertEqual(
+            headers,
+            ["Floor", "Department", "Device Name", "Serial Number", "Asset Code", "Risk Level", "✓ Done", "Date", "Notes / Findings"],
+        )
+        self.assertEqual(total, 1)
+        self.assertEqual(asset_code, "CA-ICU-MON-001")
+        self.assertIsNone(done_field)
+        self.assertEqual(orientation, "landscape")
+
+
+class DeviceCardTests(unittest.TestCase):
+    def test_print_cards_include_reference_fields_and_escape_device_data(self) -> None:
+        row = {
+            "branch": "Capital",
+            "asset_id": "<CA-1>",
+            "device": "<Monitor>",
+            "dept": "ICU",
+            "model": "M-1",
+            "serial": "SN-1",
+            "mfr": "Maker",
+            "status": "Active",
+            "year_mfg": "2024",
+            "last_pm": "2025-01-01",
+            "next_pm": "2030-01-01",
+            "maint_vendor": "Biomedical team",
+            "next_cal": "2030-02-01",
+        }
+        document = render_device_cards([row])
+        self.assertEqual(document.count('class="idcard'), 2)
+        self.assertIn("Current Maintenance Date", document)
+        self.assertIn("Biomedical Engineering", document)
+        self.assertIn("&lt;Monitor&gt;", document)
+        self.assertNotIn("<Monitor>", document)
+        self.assertIn("data:image/png;base64,", document)
+
 
 class MobilePPMTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -157,7 +209,10 @@ class MobilePPMTests(unittest.TestCase):
         self.workbook = self.root / "plan.xlsx"
         _make_plan(self.workbook)
         with get_connection(self.db) as conn:
-            set_admin_password(conn, "correct horse battery")
+            add_ppm_user(conn, "mobile-tech", "correct horse battery")
+            from app.admin_auth import set_admin_password
+
+            set_admin_password(conn, "separate admin password")
             conn.commit()
             apply_ppm_import(conn, self.workbook, "Capital")
         self.access = MobilePPMAccess(self.db)
@@ -185,8 +240,36 @@ class MobilePPMTests(unittest.TestCase):
         self.assertEqual(response.status, 200)
         nonce_cookie = response.getheader("Set-Cookie").split(";", 1)[0]
         nonce = re.search(r'name="nonce" value="([a-f0-9]+)"', login_page).group(1)
+        admin_form = urllib.parse.urlencode(
+            {
+                "nonce": nonce,
+                "next": "/",
+                "username": "mobile-tech",
+                "password": "separate admin password",
+            }
+        )
+        response, denied = self._request(
+            "POST",
+            "/login",
+            admin_form,
+            {
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Cookie": nonce_cookie,
+            },
+        )
+        self.assertEqual(response.status, 200)
+        self.assertIn("Invalid PPM username or password", denied)
+
+        response, login_page = self._request("GET", "/login")
+        nonce_cookie = response.getheader("Set-Cookie").split(";", 1)[0]
+        nonce = re.search(r'name="nonce" value="([a-f0-9]+)"', login_page).group(1)
         form = urllib.parse.urlencode(
-            {"nonce": nonce, "next": "/", "password": "correct horse battery"}
+            {
+                "nonce": nonce,
+                "next": "/",
+                "username": "mobile-tech",
+                "password": "correct horse battery",
+            }
         )
         response, _ = self._request(
             "POST",
@@ -231,7 +314,7 @@ class MobilePPMTests(unittest.TestCase):
         self.assertIn("Not checked", checklist)
         items = re.findall(r"name=['\"]result_(\d+)['\"]", checklist)
         self.assertEqual(len(items), 5)
-        fields = {"csrf": csrf, "completed_by": "Phone technician", "findings": "No issue"}
+        fields = {"csrf": csrf, "findings": "No issue"}
         fields.update({f"result_{item_id}": "Not checked" for item_id in items})
         fields.update({f"notes_{item_id}": "" for item_id in items})
         fields[f"result_{items[0]}"] = "Pass"
@@ -276,11 +359,15 @@ class MobilePPMTests(unittest.TestCase):
         self.assertEqual(response.status, 303)
         with get_connection(self.db) as conn:
             job = conn.execute("SELECT status, completed_by FROM ppm_jobs WHERE id=?", (job_id,)).fetchone()
-            self.assertEqual((job["status"], job["completed_by"]), ("Completed", "Phone technician"))
+            self.assertEqual((job["status"], job["completed_by"]), ("Completed", "mobile-tech"))
             event_count = conn.execute(
                 "SELECT COUNT(*) FROM events WHERE event_type='Preventive Maintenance'"
             ).fetchone()[0]
             self.assertEqual(event_count, 1)
+            conn.execute("UPDATE ppm_users SET active=0 WHERE username='mobile-tech'")
+        response, _ = self._request("GET", "/", headers={"Cookie": session_cookie})
+        self.assertEqual(response.status, 303)
+        self.assertTrue(response.getheader("Location", "").startswith("/login"))
 
     def test_ngrok_launch_error_stops_local_server(self) -> None:
         with (

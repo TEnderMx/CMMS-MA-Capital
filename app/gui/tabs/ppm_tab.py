@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import sqlite3
 import threading
 import tkinter.filedialog as fd
 import tkinter.messagebox as mb
@@ -10,14 +12,14 @@ import customtkinter as ctk
 import qrcode
 from PIL import ImageTk
 
+from app.admin_auth import add_ppm_user, deactivate_ppm_user, list_ppm_users
 from app.config import BRANCHES, DB_PATH
 from app.gui.tabs.context import AppContext
 from app.gui.theme import COLORS, DANGER_GHOST, GHOST
 from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree
 from app.mobile_ppm import MobilePPMAccess
 from app.ppm_import import PPMImportError, apply_ppm_import, preview_ppm_import
-
-MONTH_NAMES = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+from app.ppm_print import MONTH_NAMES, create_monthly_checklist
 
 
 class PPMTab:
@@ -55,6 +57,8 @@ class PPMTab:
         actions = ctk.CTkFrame(visits_page, fg_color="transparent")
         actions.pack(fill="x", padx=6, pady=3)
         ctk.CTkButton(actions, text="Import plan", command=self._import, width=110).pack(side="left", padx=3)
+        ctk.CTkButton(actions, text="Print monthly checklist", command=self._print_monthly, width=160, **GHOST).pack(side="left", padx=3)
+        ctk.CTkButton(actions, text="Manage QR users", command=self._manage_ppm_users, width=130, **GHOST).pack(side="left", padx=3)
         ctk.CTkButton(actions, text="Start phone access", command=self._start_phone_access, width=145).pack(side="left", padx=3)
         ctk.CTkButton(actions, text="Stop", command=self._stop_phone_access, width=70, **GHOST).pack(side="left", padx=3)
         ctk.CTkButton(actions, text="Complete visit", command=self._complete_selected, width=125).pack(side="right", padx=3)
@@ -104,13 +108,13 @@ class PPMTab:
         branch = self.ctx.branch
         if not branch:
             branch_dialog = ctk.CTkInputDialog(
-                text="Enter target branch (Capital, Sharq, or Gharb):",
+                text="Enter target branch (Capital):",
                 title="Select PPM plan branch",
             )
             branch = branch_dialog.get_input()
         if not branch or branch.strip() not in BRANCHES:
             if branch:
-                mb.showerror("PPM import", "Select Capital, Sharq, or Gharb.", parent=self.ctx.root)
+                mb.showerror("PPM import", "Select the Capital branch.", parent=self.ctx.root)
             return
         try:
             preview = preview_ppm_import(self.ctx.repo.conn, Path(path), branch.strip())
@@ -133,6 +137,113 @@ class PPMTab:
             )
         except (PPMImportError, OSError, ValueError) as exc:
             mb.showerror("PPM import failed", str(exc), parent=self.ctx.root)
+
+    def _print_monthly(self) -> None:
+        try:
+            year = int(self.year.get().strip())
+            month = MONTH_NAMES.index(self.month.get()) + 1
+        except (ValueError, IndexError):
+            mb.showerror("Monthly checklist", "Select a valid year and month first.", parent=self.ctx.root)
+            return
+        if self.month.get() == "All":
+            mb.showerror("Monthly checklist", "Select one month to print.", parent=self.ctx.root)
+            return
+        path = fd.asksaveasfilename(
+            parent=self.ctx.root,
+            title="Save monthly PPM checklist",
+            defaultextension=".xlsx",
+            initialfile=f"Capital_PPM_Checklist_{year}_{MONTH_NAMES[month - 1]}.xlsx",
+            filetypes=[("Excel workbook", "*.xlsx")],
+        )
+        if not path:
+            return
+        try:
+            output = create_monthly_checklist(self.ctx.repo, year, month, Path(path))
+            os.startfile(output)
+        except (OSError, ValueError) as exc:
+            mb.showerror("Monthly checklist", str(exc), parent=self.ctx.root)
+
+    def _manage_ppm_users(self) -> None:
+        if not self.authorize():
+            return
+        dialog = ctk.CTkToplevel(self.ctx.root)
+        dialog.title("Manage QR PPM users")
+        dialog.geometry("500x440")
+        dialog.transient(self.ctx.root)
+        dialog.grab_set()
+        ctk.CTkLabel(
+            dialog,
+            text="QR users sign in with a separate account, not the admin password.",
+            text_color=COLORS["muted_text"],
+        ).pack(anchor="w", padx=16, pady=(14, 8))
+        users_tree = make_tree(dialog, ["ID", "Username", "Status", "Created"], 10)
+
+        def refresh_users() -> None:
+            users_tree.delete(*users_tree.get_children())
+            for user in list_ppm_users(self.ctx.repo.conn):
+                users_tree.insert(
+                    "",
+                    "end",
+                    iid=str(user["id"]),
+                    values=(
+                        user["id"],
+                        user["username"],
+                        "Active" if user["active"] else "Disabled",
+                        user["created_at"],
+                    ),
+                )
+
+        def create_user() -> None:
+            form = ctk.CTkToplevel(dialog)
+            form.title("Add QR PPM user")
+            form.geometry("380x290")
+            form.transient(dialog)
+            form.grab_set()
+            ctk.CTkLabel(form, text="Username").pack(anchor="w", padx=18, pady=(18, 4))
+            username = ctk.CTkEntry(form, placeholder_text="Technician name")
+            username.pack(fill="x", padx=18)
+            ctk.CTkLabel(form, text="Password (minimum 8 characters)").pack(anchor="w", padx=18, pady=(12, 4))
+            password = ctk.CTkEntry(form, show="*")
+            password.pack(fill="x", padx=18)
+            ctk.CTkLabel(form, text="Confirm password").pack(anchor="w", padx=18, pady=(12, 4))
+            confirmation = ctk.CTkEntry(form, show="*")
+            confirmation.pack(fill="x", padx=18)
+
+            def save_user() -> None:
+                if password.get() != confirmation.get():
+                    mb.showerror("QR PPM user", "The passwords do not match.", parent=form)
+                    return
+                try:
+                    add_ppm_user(self.ctx.repo.conn, username.get(), password.get())
+                    self.ctx.repo.conn.commit()
+                except (ValueError, sqlite3.IntegrityError) as exc:
+                    mb.showerror("QR PPM user", str(exc), parent=form)
+                    return
+                form.destroy()
+                refresh_users()
+
+            ctk.CTkButton(form, text="Create user", command=save_user).pack(anchor="e", padx=18, pady=18)
+
+        def disable_user() -> None:
+            selection = users_tree.selection()
+            if not selection:
+                mb.showinfo("QR PPM user", "Select an active user first.", parent=dialog)
+                return
+            user_id = int(selection[0])
+            user = next((row for row in list_ppm_users(self.ctx.repo.conn) if int(row["id"]) == user_id), None)
+            if user is None or not user["active"]:
+                return
+            if not mb.askyesno("Disable QR user", f"Disable {user['username']}'s access?", parent=dialog):
+                return
+            deactivate_ppm_user(self.ctx.repo.conn, user_id)
+            self.ctx.repo.conn.commit()
+            refresh_users()
+
+        actions = ctk.CTkFrame(dialog, fg_color="transparent")
+        actions.pack(fill="x", padx=14, pady=8)
+        ctk.CTkButton(actions, text="Add user", command=create_user).pack(side="left")
+        ctk.CTkButton(actions, text="Disable selected", command=disable_user, **DANGER_GHOST).pack(side="left", padx=8)
+        refresh_users()
 
     def _start_phone_access(self) -> None:
         if not self.authorize():

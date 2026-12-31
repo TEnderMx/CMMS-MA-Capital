@@ -7,8 +7,15 @@ from pathlib import Path
 
 from openpyxl import Workbook
 
-from app.admin_auth import has_admin_password, set_admin_password, verify_admin_password
-from app.database import initialize_database
+from app.admin_auth import (
+    add_ppm_user,
+    deactivate_ppm_user,
+    has_admin_password,
+    set_admin_password,
+    verify_admin_password,
+    verify_ppm_user,
+)
+from app.database import get_connection, initialize_database
 from app.excel_import import apply_import, preview_import
 
 
@@ -41,7 +48,7 @@ class AdminAndExcelImportTests(unittest.TestCase):
             conn = sqlite3.connect(db)
             conn.row_factory = sqlite3.Row
             first = preview_import(conn, xlsx, "Devices")
-            self.assertEqual((first.additions, first.updates, first.removals), (2, 0, 0))
+            self.assertEqual((first.additions, first.updates, first.removals, first.skipped), (1, 0, 0, 1))
             apply_import(conn, xlsx, "Devices", root / "backups")
             sheet.delete_rows(2)
             sheet.cell(2, 1).value = "Capital"
@@ -49,12 +56,51 @@ class AdminAndExcelImportTests(unittest.TestCase):
             sheet.cell(2, 3).value = "Updated Monitor"
             workbook.save(xlsx)
             second = preview_import(conn, xlsx, "Devices")
-            self.assertEqual((second.additions, second.updates, second.removals), (0, 1, 1))
+            self.assertEqual((second.additions, second.updates, second.removals), (0, 1, 0))
             apply_import(conn, xlsx, "Devices", root / "backups")
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM devices").fetchone()[0], 1)
             self.assertTrue(list((root / "backups").glob("*.db")))
             conn.close()
 
+    def test_ppm_users_have_separate_passwords_and_can_be_disabled(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            db = Path(directory) / "toolkit.db"
+            html = db.parent / "empty.html"
+            html.write_text("", encoding="utf-8")
+            initialize_database(db, html)
+            with get_connection(db) as conn:
+                set_admin_password(conn, "admin password 123")
+                add_ppm_user(conn, "tech1", "phone password 123")
+                self.assertEqual(verify_ppm_user(conn, "TECH1", "phone password 123"), "tech1")
+                self.assertIsNone(verify_ppm_user(conn, "tech1", "admin password 123"))
+                deactivate_ppm_user(conn, 1)
+                self.assertIsNone(verify_ppm_user(conn, "tech1", "phone password 123"))
+
+    def test_database_migrates_existing_source_database_to_durable_path(self) -> None:
+        from unittest.mock import patch
+        import app.config as config
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            legacy, durable = root / "old.db", root / "user-data" / "toolkit.db"
+            html = root / "empty.html"
+            html.write_text("", encoding="utf-8")
+            initialize_database(legacy, html)
+            with get_connection(legacy) as conn:
+                conn.execute(
+                    "INSERT INTO devices(branch, asset_id, device) VALUES('Capital', 'CA-1', 'Monitor')"
+                )
+            with patch.object(config, "DB_PATH", durable), patch.object(
+                config, "LEGACY_DB_PATHS", (legacy,)
+            ), patch("app.database.DB_PATH", durable), patch(
+                "app.database.LEGACY_DB_PATHS", (legacy,)
+            ):
+                initialize_database(durable, html)
+            with get_connection(durable) as conn:
+                self.assertEqual(
+                    conn.execute("SELECT device FROM devices WHERE asset_id='CA-1'").fetchone()[0],
+                    "Monitor",
+                )
 
 if __name__ == "__main__":
     unittest.main()

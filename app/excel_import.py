@@ -6,6 +6,8 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
+from app.config import BRANCHES
+
 try:
     from openpyxl import load_workbook
 except ImportError:  # pragma: no cover
@@ -150,8 +152,12 @@ def _incoming(rows: list[dict[str, str]]) -> tuple[dict[tuple[str, str], dict[st
 
 def preview_import(conn: sqlite3.Connection, path: Path, sheet_name: str | None = None) -> ImportPreview:
     sheet, rows = read_device_rows(path, sheet_name)
-    incoming, skipped = _incoming(rows)
-    existing = {(row["branch"], row["asset_id"]): row for row in conn.execute("SELECT * FROM devices")}
+    incoming, skipped = _incoming([row for row in rows if row.get("branch", "").strip() in BRANCHES])
+    skipped += sum(row.get("branch", "").strip() not in BRANCHES for row in rows)
+    existing = {
+        (row["branch"], row["asset_id"]): row
+        for row in conn.execute("SELECT * FROM devices WHERE branch=?", (BRANCHES[0],))
+    }
     updates = sum(
         key in existing and _device_hash(row) != (existing[key]["source_hash"] or "")
         for key, row in incoming.items()
@@ -177,7 +183,8 @@ def apply_import(
 ) -> ImportPreview:
     preview = preview_import(conn, path, sheet_name)
     sheet, rows = read_device_rows(path, sheet_name)
-    incoming, skipped = _incoming(rows)
+    incoming, skipped = _incoming([row for row in rows if row.get("branch", "").strip() in BRANCHES])
+    skipped += sum(row.get("branch", "").strip() not in BRANCHES for row in rows)
     backup_path = None
     if backup_dir is not None:
         backup_path = backup_dir / f"biomedical_toolkit_backup_{datetime.now():%Y%m%d_%H%M%S}.db"
@@ -198,7 +205,7 @@ def apply_import(
             )
         existing_keys = {
             (row["branch"], row["asset_id"])
-            for row in conn.execute("SELECT branch, asset_id FROM devices")
+            for row in conn.execute("SELECT branch, asset_id FROM devices WHERE branch=?", (BRANCHES[0],))
         }
         for branch, asset_id in existing_keys - set(incoming):
             conn.execute("DELETE FROM devices WHERE branch=? AND asset_id=?", (branch, asset_id))

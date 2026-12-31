@@ -35,9 +35,27 @@ The reusable checklist is an editable starting template, not a manufacturer proc
 
 ### Phone-based PPM with ngrok
 
-Install ngrok for Windows, configure its authtoken using ngrok's own setup instructions, and ensure `ngrok` is on `PATH`. In **PPM Schedule**, choose **Start phone access**, authorize with the app's admin password, and confirm the temporary HTTPS tunnel. Select a scheduled visit and choose **Device QR**; scan the QR code from the phone. Sign in with the same admin password, save progress while working, and complete every checklist item before completing the visit. Choose **Stop** when finished; closing the desktop app also stops the tunnel.
+Install ngrok for Windows, configure its authtoken using ngrok's own setup instructions, and ensure `ngrok` is on `PATH`. First, create staff accounts with **Manage QR users**. In **PPM Schedule**, choose **Start phone access**, authorize with the app's admin password, and confirm the temporary HTTPS tunnel. Select a scheduled visit and choose **Device QR**; scan the QR code from the phone. Sign in with a staff PPM account, save progress while working, and complete every checklist item before completing the visit. Choose **Stop** when finished; closing the desktop app also stops the tunnel.
 
-The mobile service binds only to `127.0.0.1`, uses the admin password, limits repeated login attempts, and requires a per-session CSRF token for updates. The tunnel makes the sign-in page reachable from the internet while running, so only share the QR/URL with authorized staff and stop the tunnel after use. No checklist or device data is stored by ngrok configuration.
+The **Manage QR users** button lets an administrator create and disable separate phone accounts; QR users do not use the administrator password. The mobile service binds only to `127.0.0.1`, limits repeated login attempts, and requires a per-session CSRF token for updates. The tunnel makes the sign-in page reachable from the internet while running, so only share the QR/URL with authorized staff and stop the tunnel after use. No checklist or device data is stored by ngrok configuration.
+
+### Printable checklists and device cards
+
+In **PPM Schedule**, choose a year and month, then click **Print monthly checklist**. The app creates a landscape A4 Excel sheet with the same columns as the workbook's **Monthly Checklist** sheet, populated from the Capital PPM schedule with blank completion, date, and findings fields for paper recording.
+
+In **ID Cards**, select one or more devices (Ctrl/Shift-click for multiple selection) and click **Print selected cards**. The browser opens the matching two-card-per-device print layout; confirm the browser's print dialog. **Print all filtered** prints every row in the current search/filter results.
+
+### Data persistence and Capital branch
+
+The live database is stored in `%LOCALAPPDATA%\CapitalGroupBiomedicalToolkit\biomedical_toolkit.db` on Windows (or `$XDG_DATA_HOME/CapitalGroupBiomedicalToolkit/biomedical_toolkit.db` when configured on Linux/macOS). On first launch after this update, an existing database beside the source checkout or executable is copied into the new location without deleting the original. Inventory imports accept Capital-branch rows only; device lookup searches by device name, serial number, or asset code.
+
+### Updating a development checkout
+
+Close the application, then run `update.bat` from a clean Git checkout on Windows. It fast-forward pulls the latest `tendermx-preventive-maintenance` branch, creates/uses a local `.venv`, installs build dependencies, rebuilds the executable, and launches it. It will stop if the checkout has uncommitted changes; it does not delete or reset the database. This development updater expects the Git checkout and Python launcher to be present; it is not a self-updater for a standalone, source-free executable.
+
+### Trello work logs
+
+There is no live Trello integration in this build. Automatic synchronization needs Trello API access (or an authenticated email ingestion route); the available Microsoft 365 integration does not provide Trello access. Until a Trello connection is configured, log services in **Log event** or import them through the existing inventory/workbook workflows.
 
 ## Build a Windows executable
 
@@ -65,7 +83,7 @@ The executable is created at:
 dist\Capital Biomedical Toolkit\Capital Biomedical Toolkit.exe
 ```
 
-Distribute the complete folder under `dist`, not only the executable. The SQLite database is created beside the executable and backups are stored in a sibling `backups` folder.
+Distribute the complete folder under `dist`, not only the executable. User data is stored in the per-user application-data folder described above, independently of the executable folder.
 
 ## Existing application
 
