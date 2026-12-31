@@ -7,7 +7,8 @@ import customtkinter as ctk
 
 from app.config import BRANCHES
 from app.gui.tabs.context import AppContext
-from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree
+from app.gui.theme import GHOST
+from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree, form_row
 
 
 class LogTab:
@@ -15,7 +16,7 @@ class LogTab:
         self.ctx = ctx
         self.queue: list[dict] = []
 
-        form = ctk.CTkFrame(parent)
+        form = form_row(parent)
         form.pack(fill="x", padx=8, pady=8)
         self.branch = labeled_combo(form, "Branch", list(BRANCHES), 120)
         self.asset = labeled_entry(form, "Asset ID", 140)
@@ -25,7 +26,7 @@ class LogTab:
         self.event_type = labeled_combo(form, "Type", ["Breakdown", "Repair", "Preventive Maintenance", "Calibration", "Inspection", "Installation"], 170)
         self.status = labeled_combo(form, "Status", ["Open", "In Progress", "Spare Parts Requested", "Sent to Vendor / External Repair", "Awaiting Approval", "Resolved", "Cannot Be Resolved - Recommend Replacement", "Decommissioned"], 220)
 
-        form2 = ctk.CTkFrame(parent)
+        form2 = form_row(parent)
         form2.pack(fill="x", padx=8)
         self.issue = labeled_entry(form2, "Issue", 280)
         self.dept = labeled_entry(form2, "Department", 150)
@@ -38,10 +39,10 @@ class LogTab:
         self.safety = labeled_combo(form2, "Safety Concern", ["", "No", "Yes"], 100)
         ctk.CTkButton(form2, text="Add to report queue", command=self._add).pack(side="left", padx=8)
 
-        actions = ctk.CTkFrame(parent)
+        actions = form_row(parent)
         actions.pack(fill="x", padx=8, pady=6)
-        ctk.CTkButton(actions, text="Export Queue CSV", command=self._export).pack(side="left", padx=6)
-        ctk.CTkButton(actions, text="Clear Queue", command=self._clear).pack(side="left", padx=6)
+        ctk.CTkButton(actions, text="Export Queue CSV", command=self._export, **GHOST).pack(side="left", padx=6)
+        ctk.CTkButton(actions, text="Clear Queue", command=self._clear, **GHOST).pack(side="left", padx=6)
 
         self.tree = make_tree(parent, ["Branch", "Asset ID", "Date", "Type", "Issue", "Status", "Saved"], height=12)
         self.refresh()

@@ -6,7 +6,8 @@ import customtkinter as ctk
 
 from app.config import BRANCHES
 from app.gui.tabs.context import AppContext
-from app.gui.ui_helpers import labeled_combo, make_tree
+from app.gui.theme import GHOST
+from app.gui.ui_helpers import labeled_combo, make_tree, form_row
 from app.kpi import days_open
 from app.repositories import QueryFilters
 
@@ -16,18 +17,18 @@ class PendingTab:
 
     def __init__(self, parent: ctk.CTkFrame, ctx: AppContext):
         self.ctx = ctx
-        f = ctk.CTkFrame(parent)
+        f = form_row(parent)
         f.pack(fill="x", padx=8, pady=8)
         self.branch = labeled_combo(f, "Branch", ["All", *BRANCHES], 120)
         self.branch.master.pack_forget()
         self.status_filter = labeled_combo(f, "Status", ["All", *[s for s in self.STATUSES if s]], 220)
-        ctk.CTkButton(f, text="Apply", command=self.refresh).pack(side="left", padx=8)
+        ctk.CTkButton(f, text="Apply", command=self.refresh, **GHOST).pack(side="left", padx=8)
 
         self.kpis = ctk.CTkLabel(parent, text="")
         self.kpis.pack(anchor="w", padx=10)
         self.tree = make_tree(parent, ["ID", "Branch", "Asset ID", "Date", "Device", "Department", "Issue", "Status", "Days Open"], 14)
 
-        actions = ctk.CTkFrame(parent)
+        actions = form_row(parent)
         actions.pack(fill="x", padx=8, pady=6)
         self.new_status = labeled_combo(actions, "New Status", [s for s in self.STATUSES if s], 230)
         ctk.CTkButton(actions, text="Update Selected", command=self._update).pack(side="left", padx=8)

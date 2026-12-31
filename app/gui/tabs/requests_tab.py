@@ -7,13 +7,14 @@ import customtkinter as ctk
 
 from app.config import BRANCHES
 from app.gui.tabs.context import AppContext
-from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree
+from app.gui.theme import GHOST
+from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree, form_row
 
 
 class RequestsTab:
     def __init__(self, parent: ctk.CTkFrame, ctx: AppContext):
         self.ctx = ctx
-        form = ctk.CTkFrame(parent)
+        form = form_row(parent)
         form.pack(fill="x", padx=8, pady=8)
         self.branch = labeled_combo(form, "Branch", list(BRANCHES), 120)
         self.device = labeled_entry(form, "Device / Asset", 180)
@@ -24,16 +25,16 @@ class RequestsTab:
         self.req_date.insert(0, date.today().isoformat())
         self.desc = labeled_entry(form, "Description", 260)
         ctk.CTkButton(form, text="Submit Request", command=self._add).pack(side="left", padx=8)
-        ctk.CTkButton(form, text="Export CSV", command=self._export).pack(side="left", padx=4)
+        ctk.CTkButton(form, text="Export CSV", command=self._export, **GHOST).pack(side="left", padx=4)
 
         self.kpis = ctk.CTkLabel(parent, text="")
         self.kpis.pack(anchor="w", padx=12, pady=2)
         self.tree = make_tree(parent, ["ID", "Branch", "Device", "Dept", "Priority", "Requested By", "Date", "Description", "Status"], height=13)
 
-        actions = ctk.CTkFrame(parent)
+        actions = form_row(parent)
         actions.pack(fill="x", padx=8, pady=6)
         self.status = labeled_combo(actions, "Set Status", ["New", "Under Review", "Converted to WO", "Rejected"], 170)
-        ctk.CTkButton(actions, text="Update Selected", command=self._update_status).pack(side="left", padx=8)
+        ctk.CTkButton(actions, text="Update Selected", command=self._update_status, **GHOST).pack(side="left", padx=8)
         ctk.CTkButton(actions, text="Convert Selected to WO", command=self._convert_to_wo).pack(side="left", padx=8)
         self.refresh()
 

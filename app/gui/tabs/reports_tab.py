@@ -7,7 +7,8 @@ import customtkinter as ctk
 
 from app.config import BRANCHES
 from app.gui.tabs.context import AppContext
-from app.gui.ui_helpers import labeled_combo, labeled_entry
+from app.gui.theme import GHOST
+from app.gui.ui_helpers import labeled_combo, labeled_entry, form_row
 
 
 class ReportsTab:
@@ -22,7 +23,7 @@ class ReportsTab:
 
     def __init__(self, parent: ctk.CTkFrame, ctx: AppContext):
         self.ctx = ctx
-        top = ctk.CTkFrame(parent)
+        top = form_row(parent)
         top.pack(fill="x", padx=8, pady=8)
         self.r_type = labeled_combo(top, "Report Type", list(self.TYPES.keys()), 220)
         self.branch = labeled_combo(top, "Branch", ["All branches", *BRANCHES], 140)
@@ -31,7 +32,7 @@ class ReportsTab:
         self.to_date = labeled_entry(top, "To", 120)
         self.asset = labeled_entry(top, "Asset ID", 150)
         ctk.CTkButton(top, text="Generate", command=self.generate).pack(side="left", padx=8)
-        ctk.CTkButton(top, text="Save Preview", command=self.save_preview).pack(side="left", padx=6)
+        ctk.CTkButton(top, text="Save Preview", command=self.save_preview, **GHOST).pack(side="left", padx=6)
 
         self.output = ctk.CTkTextbox(parent)
         self.output.pack(fill="both", expand=True, padx=8, pady=8)

@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import tkinter as tk
-from tkinter import ttk
-
 import customtkinter as ctk
 
 
+# (light, dark) pairs. One accent colour, everything else neutral.
 COLORS = {
     "window": ("#F6F7F9", "#0E1216"),
     "surface": ("#FFFFFF", "#161C22"),
@@ -26,157 +24,145 @@ COLORS = {
     "ok": ("#12774A", "#4FC48B"),
     "sidebar": ("#FFFFFF", "#12171C"),
     "sidebar_muted": ("#69727F", "#8793A1"),
+    "scroll": ("#D3D8DF", "#34404B"),
+    "scroll_hover": ("#B6BDC8", "#47566A"),
 }
 
 FONT = "Segoe UI"
 
+# Keyword sets for secondary (outlined) and destructive buttons.
+# Use as: ctk.CTkButton(parent, text="Export", command=..., **GHOST)
+GHOST = dict(
+    fg_color="transparent",
+    border_width=1,
+    border_color=COLORS["border"],
+    text_color=COLORS["text"],
+    hover_color=COLORS["surface_alt"],
+)
+DANGER_GHOST = dict(
+    fg_color="transparent",
+    border_width=1,
+    border_color=COLORS["border"],
+    text_color=COLORS["danger"],
+    hover_color=COLORS["danger_soft"],
+)
+
+
+def _patch(widget: str, **values) -> None:
+    ctk.ThemeManager.theme.setdefault(widget, {}).update(values)
+
 
 def configure_theme() -> None:
-    """Configure the application-wide CustomTkinter appearance."""
+    """Set the appearance and restyle every CustomTkinter widget globally.
+
+    Overriding the theme (instead of styling each widget) means plain
+    ``ctk.CTkButton(...)`` / ``ctk.CTkFrame(...)`` calls in the tabs already
+    come out flat, neutral and consistent.
+    """
     ctk.set_appearance_mode("light")
-    ctk.set_default_color_theme("green")
+    ctk.set_default_color_theme("blue")  # loads every key; we override below
+    c = COLORS
 
-
-def labeled_entry(parent: ctk.CTkFrame, label: str, width: int = 160) -> ctk.CTkEntry:
-    frame = ctk.CTkFrame(parent, fg_color="transparent")
-    frame.pack(side="left", padx=6, pady=5)
-    ctk.CTkLabel(
-        frame,
-        text=label.upper(),
-        text_color=COLORS["muted_text"],
-        font=ctk.CTkFont(family=FONT, size=11),
-    ).pack(anchor="w", pady=(0, 3))
-    entry = ctk.CTkEntry(
-        frame,
-        width=width,
-        height=34,
+    _patch("CTk", fg_color=c["window"])
+    _patch("CTkToplevel", fg_color=c["window"])
+    _patch(
+        "CTkFrame",
         corner_radius=8,
-        fg_color=COLORS["surface"],
-        border_color=COLORS["border"],
-        border_width=1,
-        text_color=COLORS["text"],
-        font=ctk.CTkFont(family=FONT, size=12),
+        border_width=0,
+        fg_color=c["surface"],
+        top_fg_color=c["surface"],
+        border_color=c["border"],
     )
-    entry.pack()
-    return entry
-
-
-def labeled_combo(parent: ctk.CTkFrame, label: str, values: list[str], width: int = 180) -> ctk.CTkComboBox:
-    frame = ctk.CTkFrame(parent, fg_color="transparent")
-    frame.pack(side="left", padx=6, pady=5)
-    ctk.CTkLabel(
-        frame,
-        text=label.upper(),
-        text_color=COLORS["muted_text"],
-        font=ctk.CTkFont(family=FONT, size=11),
-    ).pack(anchor="w", pady=(0, 3))
-    box = ctk.CTkComboBox(
-        frame,
-        values=values,
-        width=width,
-        height=34,
+    _patch("CTkLabel", fg_color="transparent", text_color=c["text"])
+    _patch(
+        "CTkButton",
         corner_radius=8,
-        fg_color=COLORS["surface"],
-        border_color=COLORS["border"],
-        button_color=COLORS["accent"],
-        button_hover_color=COLORS["accent_hover"],
-        text_color=COLORS["text"],
-        dropdown_fg_color=COLORS["surface"],
-        dropdown_hover_color=COLORS["surface_alt"],
-        dropdown_text_color=COLORS["text"],
-        font=ctk.CTkFont(family=FONT, size=12),
+        border_width=0,
+        fg_color=c["accent"],
+        hover_color=c["accent_hover"],
+        border_color=c["border"],
+        text_color=c["on_accent"],
+        text_color_disabled=c["muted_text"],
     )
-    if values:
-        box.set(values[0])
-    box.pack()
-    return box
-
-
-def section(parent: ctk.CTkFrame, title: str, subtitle: str = "") -> ctk.CTkFrame:
-    """Create a quiet card container with a consistent section heading."""
-    card = ctk.CTkFrame(
-        parent,
-        fg_color=COLORS["surface"],
-        border_color=COLORS["border"],
-        border_width=1,
-        corner_radius=10,
-    )
-    card.pack(fill="x", padx=12, pady=(0, 12))
-    heading = ctk.CTkFrame(card, fg_color="transparent")
-    heading.pack(fill="x", padx=16, pady=(13, 4))
-    ctk.CTkLabel(
-        heading,
-        text=title,
-        text_color=COLORS["text"],
-        font=ctk.CTkFont(family=FONT, size=13, weight="bold"),
-    ).pack(anchor="w")
-    if subtitle:
-        ctk.CTkLabel(
-            heading,
-            text=subtitle,
-            text_color=COLORS["muted_text"],
-            font=ctk.CTkFont(family=FONT, size=11),
-        ).pack(anchor="w", pady=(2, 0))
-    return card
-
-
-def make_tree(parent: ctk.CTkFrame, columns: list[str], height: int = 14) -> ttk.Treeview:
-    """Create a clean, readable Treeview with scrollbars."""
-    style = ttk.Style(parent)
-    try:
-        style.theme_use("clam")
-    except tk.TclError:
-        pass
-
-    mode = ctk.get_appearance_mode().lower()
-    dark = mode == "dark"
-    bg = COLORS["surface"][1 if dark else 0]
-    alt = COLORS["surface_alt"][1 if dark else 0]
-    text = COLORS["text"][1 if dark else 0]
-    muted = COLORS["muted_text"][1 if dark else 0]
-    border = COLORS["border"][1 if dark else 0]
-    accent = COLORS["accent"][1 if dark else 0]
-
-    style.configure(
-        "Toolkit.Treeview",
-        background=bg,
-        fieldbackground=bg,
-        foreground=text,
-        borderwidth=0,
-        relief="flat",
-        rowheight=30,
-        font=(FONT, 10),
-    )
-    style.map("Toolkit.Treeview", background=[("selected", accent)], foreground=[("selected", "#FFFFFF")])
-    style.configure(
-        "Toolkit.Treeview.Heading",
-        background=alt,
-        foreground=muted,
-        relief="flat",
-        borderwidth=0,
-        padding=(8, 7),
-        font=(FONT, 9, "bold"),
-    )
-    style.map("Toolkit.Treeview.Heading", background=[("active", border)])
-
-    frame = ctk.CTkFrame(
-        parent,
-        fg_color=COLORS["surface_subtle"],
-        border_color=COLORS["border"],
-        border_width=1,
+    _patch(
+        "CTkEntry",
         corner_radius=8,
+        border_width=1,
+        fg_color=c["surface"],
+        border_color=c["border"],
+        text_color=c["text"],
+        placeholder_text_color=c["muted_text"],
     )
-    frame.pack(fill="both", expand=True, padx=12, pady=(0, 12))
-    tree = ttk.Treeview(frame, columns=columns, show="headings", height=height, style="Toolkit.Treeview")
-    for col in columns:
-        tree.heading(col, text=col)
-        tree.column(col, width=max(105, min(220, len(col) * 11 + 55)), anchor=tk.W, stretch=True)
-    y = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
-    x = ttk.Scrollbar(frame, orient="horizontal", command=tree.xview)
-    tree.configure(yscroll=y.set, xscroll=x.set)
-    tree.grid(row=0, column=0, sticky="nsew", padx=(1, 0), pady=(1, 0))
-    y.grid(row=0, column=1, sticky="ns", pady=(1, 0))
-    x.grid(row=1, column=0, sticky="ew", padx=(1, 0))
-    frame.grid_rowconfigure(0, weight=1)
-    frame.grid_columnconfigure(0, weight=1)
-    return tree
+    _patch(
+        "CTkComboBox",
+        corner_radius=8,
+        border_width=1,
+        fg_color=c["surface"],
+        border_color=c["border"],
+        button_color=c["surface_alt"],
+        button_hover_color=c["border"],
+        text_color=c["text"],
+        text_color_disabled=c["muted_text"],
+    )
+    _patch(
+        "CTkCheckBox",
+        corner_radius=5,
+        border_width=2,
+        fg_color=c["accent"],
+        hover_color=c["accent_hover"],
+        border_color=("#B8BFC9", "#3A4651"),
+        checkmark_color=c["on_accent"],
+        text_color=c["text"],
+        text_color_disabled=c["muted_text"],
+    )
+    _patch(
+        "CTkSwitch",
+        fg_color=("#D5D9E0", "#2B3641"),
+        progress_color=c["accent"],
+        button_color=("#FFFFFF", "#E7EBEF"),
+        button_hover_color=("#F1F3F5", "#FFFFFF"),
+        text_color=c["muted_text"],
+        text_color_disabled=c["muted_text"],
+    )
+    _patch(
+        "CTkTextbox",
+        corner_radius=8,
+        border_width=1,
+        fg_color=c["surface"],
+        border_color=c["border"],
+        text_color=c["text"],
+        scrollbar_button_color=c["scroll"],
+        scrollbar_button_hover_color=c["scroll_hover"],
+    )
+    _patch(
+        "CTkScrollbar",
+        corner_radius=8,
+        border_spacing=3,
+        fg_color="transparent",
+        button_color=c["scroll"],
+        button_hover_color=c["scroll_hover"],
+    )
+    _patch("CTkScrollableFrame", label_fg_color=c["surface_alt"])
+    _patch(
+        "CTkSegmentedButton",
+        corner_radius=8,
+        border_width=0,
+        fg_color=c["surface_alt"],
+        selected_color=c["accent"],
+        selected_hover_color=c["accent_hover"],
+        unselected_color=c["surface_alt"],
+        unselected_hover_color=c["border"],
+        text_color=c["text"],
+        text_color_disabled=c["muted_text"],
+    )
+    _patch(
+        "DropdownMenu",
+        fg_color=c["surface"],
+        hover_color=c["surface_alt"],
+        text_color=c["text"],
+    )
+
+    # One typeface everywhere (customtkinter's default is Roboto).
+    font = ctk.ThemeManager.theme.setdefault("CTkFont", {})
+    for platform in ("Windows", "Linux"):
+        font.setdefault(platform, {}).update(family=FONT, size=13, weight="normal")

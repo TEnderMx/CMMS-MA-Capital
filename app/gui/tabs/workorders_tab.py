@@ -8,13 +8,14 @@ import customtkinter as ctk
 
 from app.config import BRANCHES
 from app.gui.tabs.context import AppContext
-from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree
+from app.gui.theme import GHOST
+from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree, form_row
 
 
 class WorkOrdersTab:
     def __init__(self, parent: ctk.CTkFrame, ctx: AppContext):
         self.ctx = ctx
-        form = ctk.CTkFrame(parent)
+        form = form_row(parent)
         form.pack(fill="x", padx=8, pady=8)
         self.branch = labeled_combo(form, "Branch", list(BRANCHES), 120)
         self.asset = labeled_entry(form, "Asset ID", 140)
@@ -25,16 +26,16 @@ class WorkOrdersTab:
         self.scheduled.insert(0, date.today().isoformat())
         self.desc = labeled_entry(form, "Description", 220)
         ctk.CTkButton(form, text="Create Work Order", command=self._add).pack(side="left", padx=8)
-        ctk.CTkButton(form, text="Export CSV", command=self._export).pack(side="left", padx=5)
+        ctk.CTkButton(form, text="Export CSV", command=self._export, **GHOST).pack(side="left", padx=5)
 
         self.kpis = ctk.CTkLabel(parent, text="")
         self.kpis.pack(anchor="w", padx=10)
         self.tree = make_tree(parent, ["ID", "WO Number", "Branch", "Asset ID", "Title", "Priority", "Assigned", "Scheduled", "Status"], height=13)
 
-        actions = ctk.CTkFrame(parent)
+        actions = form_row(parent)
         actions.pack(fill="x", padx=8, pady=6)
         self.status = labeled_combo(actions, "Status", ["Open", "Assigned", "In Progress", "Completed"], 130)
-        ctk.CTkButton(actions, text="Update Status", command=self._set_status).pack(side="left", padx=8)
+        ctk.CTkButton(actions, text="Update Status", command=self._set_status, **GHOST).pack(side="left", padx=8)
         ctk.CTkButton(actions, text="Complete + Log", command=self._complete).pack(side="left", padx=8)
 
         self.refresh()

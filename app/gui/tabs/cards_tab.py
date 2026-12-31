@@ -6,27 +6,28 @@ import customtkinter as ctk
 
 from app.config import BRANCHES
 from app.gui.tabs.context import AppContext
-from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree
+from app.gui.theme import GHOST
+from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree, form_row
 from app.repositories import QueryFilters
 
 
 class CardsTab:
     def __init__(self, parent: ctk.CTkFrame, ctx: AppContext):
         self.ctx = ctx
-        top = ctk.CTkFrame(parent)
+        top = form_row(parent)
         top.pack(fill="x", padx=8, pady=8)
         self.search = labeled_entry(top, "Search", 220)
         self.branch = labeled_combo(top, "Branch", ["All", *BRANCHES], 120)
         self.branch.master.pack_forget()
         self.dept = labeled_entry(top, "Department", 150)
         self.crit = labeled_combo(top, "Critical Alarm", ["All", "Y"], 120)
-        ctk.CTkButton(top, text="Filter", command=self.refresh).pack(side="left", padx=8)
+        ctk.CTkButton(top, text="Filter", command=self.refresh, **GHOST).pack(side="left", padx=8)
 
         self.tree = make_tree(parent, ["Branch", "Asset ID", "Device", "Department", "Model", "Serial", "Critical"], 14)
-        actions = ctk.CTkFrame(parent)
+        actions = form_row(parent)
         actions.pack(fill="x", padx=8, pady=6)
         ctk.CTkButton(actions, text="Generate Selected Cards", command=self._generate_selected).pack(side="left", padx=8)
-        ctk.CTkButton(actions, text="Generate All Filtered", command=self._generate_all).pack(side="left", padx=6)
+        ctk.CTkButton(actions, text="Generate All Filtered", command=self._generate_all, **GHOST).pack(side="left", padx=6)
         self.output = ctk.CTkTextbox(parent, height=180)
         self.output.pack(fill="both", expand=True, padx=8, pady=8)
         self.filtered_rows = []

@@ -6,24 +6,25 @@ import customtkinter as ctk
 
 from app.config import BRANCHES
 from app.gui.tabs.context import AppContext
-from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree
+from app.gui.theme import GHOST
+from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree, form_row
 
 
 class GaharTab:
     def __init__(self, parent: ctk.CTkFrame, ctx: AppContext):
         self.ctx = ctx
-        filt = ctk.CTkFrame(parent)
+        filt = form_row(parent)
         filt.pack(fill="x", padx=8, pady=8)
         self.branch = labeled_combo(filt, "Branch", ["All", *BRANCHES], 120)
         self.branch.master.pack_forget()
         self.status = labeled_combo(filt, "Status", ["All", "Met", "Partially Met", "Not Met", "Not Yet Assessed"], 160)
-        ctk.CTkButton(filt, text="Apply", command=self.refresh).pack(side="left", padx=8)
+        ctk.CTkButton(filt, text="Apply", command=self.refresh, **GHOST).pack(side="left", padx=8)
 
         self.kpis = ctk.CTkLabel(parent, text="")
         self.kpis.pack(anchor="w", padx=10)
         self.tree = make_tree(parent, ["ID", "Branch", "Category", "Axis", "Requirement", "Status", "Evidence", "Owner", "Due Date"], 9)
 
-        add = ctk.CTkFrame(parent)
+        add = form_row(parent)
         add.pack(fill="x", padx=8, pady=8)
         self.a_branch = labeled_combo(add, "Branch", list(BRANCHES), 120)
         self.a_cat = labeled_entry(add, "Category", 180)

@@ -7,7 +7,8 @@ import customtkinter as ctk
 
 from app.config import BRANCHES
 from app.gui.tabs.context import AppContext
-from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree
+from app.gui.theme import DANGER_GHOST, GHOST
+from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree, form_row
 
 
 class CostTab:
@@ -18,7 +19,7 @@ class CostTab:
         self.parts_tree = make_tree(parent, ["Part", "Cheapest", "Most Expensive", "Potential Saving", "Purchases"], 5)
         self.rv_tree = make_tree(parent, ["Branch", "Asset", "Device", "Cumulative Cost", "Breakdowns", "Recommendation"], 5)
 
-        form = ctk.CTkFrame(parent)
+        form = form_row(parent)
         form.pack(fill="x", padx=8, pady=8)
         self.log_date = labeled_entry(form, "Date", 120)
         self.log_date.insert(0, date.today().isoformat())
@@ -26,10 +27,10 @@ class CostTab:
         self.log_action = labeled_entry(form, "Action", 320)
         self.log_saving = labeled_entry(form, "Est Saving (EGP/yr)", 150)
         ctk.CTkButton(form, text="Add", command=self._add).pack(side="left", padx=8)
-        ctk.CTkButton(form, text="Export CSV", command=self._export).pack(side="left", padx=6)
+        ctk.CTkButton(form, text="Export CSV", command=self._export, **GHOST).pack(side="left", padx=6)
 
         self.log_tree = make_tree(parent, ["ID", "Date", "Branch", "Action", "Saving"], 6)
-        ctk.CTkButton(parent, text="Delete Selected", command=self._delete).pack(anchor="w", padx=10, pady=4)
+        ctk.CTkButton(parent, text="Delete Selected", command=self._delete, **DANGER_GHOST).pack(anchor="w", padx=10, pady=4)
         self.refresh()
 
     def _add(self):
