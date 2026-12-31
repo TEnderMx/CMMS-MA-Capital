@@ -3,20 +3,21 @@ from __future__ import annotations
 import customtkinter as ctk
 
 from app.gui.tabs.context import AppContext
-from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree
+from app.gui.theme import GHOST
+from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree, form_row
 
 
 class VendorsTab:
     def __init__(self, parent: ctk.CTkFrame, ctx: AppContext):
         self.ctx = ctx
-        search_frame = ctk.CTkFrame(parent)
+        search_frame = form_row(parent)
         search_frame.pack(fill="x", padx=8, pady=8)
         self.part_search = labeled_entry(search_frame, "Part/Device Search", 260)
-        ctk.CTkButton(search_frame, text="Search", command=self.refresh).pack(side="left", padx=8)
+        ctk.CTkButton(search_frame, text="Search", command=self.refresh, **GHOST).pack(side="left", padx=8)
 
         self.parts_tree = make_tree(parent, ["Part", "Vendor", "Cost", "Branch", "Device", "Date"], 6)
 
-        vendor_form = ctk.CTkFrame(parent)
+        vendor_form = form_row(parent)
         vendor_form.pack(fill="x", padx=8, pady=8)
         self.v_name = labeled_entry(vendor_form, "Vendor Name", 180)
         self.v_role = labeled_combo(vendor_form, "Role", ["Repair Company", "Supplier", "Both"], 140)

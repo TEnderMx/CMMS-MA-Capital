@@ -12,6 +12,7 @@ from PIL import ImageTk
 
 from app.config import BRANCHES, DB_PATH
 from app.gui.tabs.context import AppContext
+from app.gui.theme import COLORS, DANGER_GHOST, GHOST
 from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree
 from app.mobile_ppm import MobilePPMAccess
 from app.ppm_import import PPMImportError, apply_ppm_import, preview_ppm_import
@@ -32,24 +33,32 @@ class PPMTab:
         self.mobile_access = mobile_access
         self.qr_photo = None
 
-        self.pages = ctk.CTkTabview(parent, segmented_button_selected_color="#1F6F5C")
+        self.pages = ctk.CTkTabview(
+            parent,
+            fg_color="transparent",
+            segmented_button_fg_color=COLORS["surface_alt"],
+            segmented_button_selected_color=COLORS["accent"],
+            segmented_button_selected_hover_color=COLORS["accent_hover"],
+            segmented_button_unselected_color=COLORS["surface_alt"],
+            segmented_button_unselected_hover_color=COLORS["border"],
+            text_color=COLORS["text"],
+        )
         self.pages.pack(fill="both", expand=True, padx=12, pady=8)
         visits_page = self.pages.add("Visits")
         checklist_page = self.pages.add("Checklist setup")
 
         heading = ctk.CTkFrame(visits_page, fg_color="transparent")
         heading.pack(fill="x", padx=8, pady=(8, 3))
-        ctk.CTkLabel(heading, text="Preventive maintenance", font=ctk.CTkFont(size=20, weight="bold")).pack(side="left")
-        self.phone_status = ctk.CTkLabel(heading, text="Phone access off", text_color="#607380")
-        self.phone_status.pack(side="left", padx=14)
+        self.phone_status = ctk.CTkLabel(heading, text="Phone access off", text_color=COLORS["muted_text"])
+        self.phone_status.pack(side="left")
 
         actions = ctk.CTkFrame(visits_page, fg_color="transparent")
         actions.pack(fill="x", padx=6, pady=3)
         ctk.CTkButton(actions, text="Import plan", command=self._import, width=110).pack(side="left", padx=3)
         ctk.CTkButton(actions, text="Start phone access", command=self._start_phone_access, width=145).pack(side="left", padx=3)
-        ctk.CTkButton(actions, text="Stop", command=self._stop_phone_access, width=70, fg_color="transparent", border_width=1, text_color="#0F2536").pack(side="left", padx=3)
+        ctk.CTkButton(actions, text="Stop", command=self._stop_phone_access, width=70, **GHOST).pack(side="left", padx=3)
         ctk.CTkButton(actions, text="Complete visit", command=self._complete_selected, width=125).pack(side="right", padx=3)
-        ctk.CTkButton(actions, text="Device QR", command=self._show_qr, width=100, fg_color="transparent", border_width=1, text_color="#0F2536").pack(side="right", padx=3)
+        ctk.CTkButton(actions, text="Device QR", command=self._show_qr, width=100, **GHOST).pack(side="right", padx=3)
 
         controls = ctk.CTkFrame(visits_page, fg_color="transparent")
         controls.pack(fill="x", padx=4, pady=4)
@@ -60,7 +69,7 @@ class PPMTab:
         self.month = labeled_combo(controls, "Month", ["All", *MONTH_NAMES], 90)
         self.status = labeled_combo(controls, "Status", ["All", "Scheduled", "In Progress", "Completed"], 115)
         self.search = labeled_entry(controls, "Find device", 170)
-        ctk.CTkButton(controls, text="Filter", command=self.refresh, width=72).pack(side="left", padx=6, pady=(18, 4))
+        ctk.CTkButton(controls, text="Filter", command=self.refresh, width=72, **GHOST).pack(side="left", padx=6, pady=(18, 4))
 
         self.kpis = ctk.CTkLabel(visits_page, text="")
         self.kpis.pack(anchor="w", padx=16, pady=(0, 2))
@@ -70,14 +79,14 @@ class PPMTab:
             12,
         )
 
-        ctk.CTkLabel(checklist_page, text="Checklist items", font=ctk.CTkFont(size=18, weight="bold")).pack(anchor="w", padx=12, pady=(12, 2))
-        ctk.CTkLabel(checklist_page, text="Edit the reusable list. Recorded visits keep their original item text.", text_color="#607380").pack(anchor="w", padx=12, pady=(0, 8))
+        ctk.CTkLabel(checklist_page, text="Checklist items", font=ctk.CTkFont(size=15, weight="bold")).pack(anchor="w", padx=12, pady=(12, 2))
+        ctk.CTkLabel(checklist_page, text="Edit the reusable list. Recorded visits keep their original item text.", text_color=COLORS["muted_text"]).pack(anchor="w", padx=12, pady=(0, 8))
         self.checklist_tree = make_tree(checklist_page, ["Checklist item"], 10)
         checklist_actions = ctk.CTkFrame(checklist_page, fg_color="transparent")
         checklist_actions.pack(fill="x", padx=10, pady=(0, 10))
         ctk.CTkButton(checklist_actions, text="Add", command=self._add_checklist_item, width=80).pack(side="left", padx=3)
-        ctk.CTkButton(checklist_actions, text="Edit", command=self._update_checklist_item, width=80, fg_color="transparent", border_width=1, text_color="#0F2536").pack(side="left", padx=3)
-        ctk.CTkButton(checklist_actions, text="Remove", command=self._remove_checklist_item, width=85, fg_color="transparent", border_width=1, text_color="#B3261E").pack(side="left", padx=3)
+        ctk.CTkButton(checklist_actions, text="Edit", command=self._update_checklist_item, width=80, **GHOST).pack(side="left", padx=3)
+        ctk.CTkButton(checklist_actions, text="Remove", command=self._remove_checklist_item, width=85, **DANGER_GHOST).pack(side="left", padx=3)
         self.checklist_items = []
         self._refresh_checklist()
         self.refresh()
@@ -192,7 +201,7 @@ class PPMTab:
         dialog.geometry("330x390")
         dialog.transient(self.ctx.root)
         ctk.CTkLabel(dialog, text=f"{job['device']} · {job['asset_id']}", wraplength=290).pack(padx=12, pady=(14, 4))
-        ctk.CTkLabel(dialog, text="Scan to open this device’s PPM visits", text_color="#607380").pack(pady=2)
+        ctk.CTkLabel(dialog, text="Scan to open this device’s PPM visits", text_color=COLORS["muted_text"]).pack(pady=2)
         ctk.CTkLabel(dialog, image=self.qr_photo, text="").pack(pady=8)
         ctk.CTkButton(dialog, text="Copy link", command=lambda: self._copy_url(url, dialog)).pack(pady=(0, 12))
 
@@ -300,7 +309,7 @@ class PPMTab:
 
         buttons = ctk.CTkFrame(dialog, fg_color="transparent")
         buttons.pack(fill="x", padx=12, pady=12)
-        ctk.CTkButton(buttons, text="Save progress", command=save_progress, fg_color="transparent", border_width=1, text_color="#0F2536").pack(side="left")
+        ctk.CTkButton(buttons, text="Save progress", command=save_progress, **GHOST).pack(side="left")
         ctk.CTkButton(buttons, text="Complete visit", command=complete).pack(side="right")
 
     def _refresh_checklist(self) -> None:

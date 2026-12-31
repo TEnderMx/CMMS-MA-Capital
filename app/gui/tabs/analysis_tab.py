@@ -6,18 +6,19 @@ import customtkinter as ctk
 
 from app.config import BRANCHES, PENDING_TERMINAL
 from app.gui.tabs.context import AppContext
-from app.gui.ui_helpers import labeled_combo, make_tree
+from app.gui.theme import GHOST
+from app.gui.ui_helpers import labeled_combo, make_tree, form_row
 from app.repositories import QueryFilters
 
 
 class AnalysisTab:
     def __init__(self, parent: ctk.CTkFrame, ctx: AppContext):
         self.ctx = ctx
-        top = ctk.CTkFrame(parent)
+        top = form_row(parent)
         top.pack(fill="x", padx=8, pady=8)
         self.branch = labeled_combo(top, "View", ["All branches", *BRANCHES], 180)
         self.branch.master.pack_forget()
-        ctk.CTkButton(top, text="Refresh", command=self.refresh).pack(side="left", padx=8)
+        ctk.CTkButton(top, text="Refresh", command=self.refresh, **GHOST).pack(side="left", padx=8)
         self.kpis = ctk.CTkLabel(parent, text="")
         self.kpis.pack(anchor="w", padx=10, pady=4)
         self.type_tree = make_tree(parent, ["Metric", "Value"], 8)

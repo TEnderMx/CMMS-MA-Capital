@@ -6,14 +6,15 @@ import customtkinter as ctk
 
 from app.config import BRANCHES
 from app.gui.tabs.context import AppContext
-from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree
+from app.gui.theme import GHOST
+from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree, form_row
 from app.repositories import QueryFilters
 
 
 class InventoryTab:
     def __init__(self, parent: ctk.CTkFrame, ctx: AppContext):
         self.ctx = ctx
-        form = ctk.CTkFrame(parent)
+        form = form_row(parent)
         form.pack(fill="x", padx=8, pady=8)
         self.branch = labeled_combo(form, "Branch", list(BRANCHES), 120)
         self.asset = labeled_entry(form, "Asset ID", 140)
@@ -27,13 +28,13 @@ class InventoryTab:
         ctk.CTkCheckBox(form, text="No ID yet", variable=self.no_id).pack(side="left", padx=8)
         ctk.CTkButton(form, text="Add Device", command=self._add).pack(side="left", padx=8)
 
-        filters = ctk.CTkFrame(parent)
+        filters = form_row(parent)
         filters.pack(fill="x", padx=8)
         self.search = labeled_entry(filters, "Search", 220)
         self.f_branch = labeled_combo(filters, "Branch Filter", ["All", *BRANCHES], 140)
         self.f_branch.master.pack_forget()
         self.f_status = labeled_combo(filters, "Status Filter", ["All", "Active", "Out of Service", "Under Repair", "Retired"], 160)
-        ctk.CTkButton(filters, text="Apply", command=self.refresh).pack(side="left", padx=8)
+        ctk.CTkButton(filters, text="Apply", command=self.refresh, **GHOST).pack(side="left", padx=8)
 
         self.count = ctk.CTkLabel(parent, text="0 devices shown")
         self.count.pack(anchor="w", padx=12, pady=2)

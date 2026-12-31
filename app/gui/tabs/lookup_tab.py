@@ -4,7 +4,7 @@ import customtkinter as ctk
 
 from app.config import BRANCHES
 from app.gui.tabs.context import AppContext
-from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree
+from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree, form_row
 from app.kpi import pm_status
 from app.repositories import QueryFilters
 
@@ -12,7 +12,7 @@ from app.repositories import QueryFilters
 class LookupTab:
     def __init__(self, parent: ctk.CTkFrame, ctx: AppContext):
         self.ctx = ctx
-        top = ctk.CTkFrame(parent)
+        top = form_row(parent)
         top.pack(fill="x", padx=8, pady=8)
         self.branch = labeled_combo(top, "Branch", list(BRANCHES), 120)
         self.branch.master.pack_forget()
