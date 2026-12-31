@@ -14,6 +14,7 @@ class HistoryTab:
         f = ctk.CTkFrame(parent)
         f.pack(fill="x", padx=8, pady=8)
         self.branch = labeled_combo(f, "Branch", ["All", *BRANCHES], 120)
+        self.branch.master.pack_forget()
         self.from_date = labeled_entry(f, "From", 120)
         self.to_date = labeled_entry(f, "To", 120)
         self.type_filter = labeled_entry(f, "Event Type", 150)
@@ -29,7 +30,7 @@ class HistoryTab:
     def refresh(self):
         rows = self.ctx.repo.list_events(
             QueryFilters(
-                branch="" if self.branch.get() == "All" else self.branch.get(),
+                branch=self.ctx.branch,
                 search=self.search.get().strip(),
                 status=self.status.get().strip(),
                 start=self.from_date.get().strip(),

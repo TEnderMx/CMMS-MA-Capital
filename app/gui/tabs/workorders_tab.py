@@ -85,13 +85,21 @@ class WorkOrdersTab:
         self.ctx.refresh_all()
 
     def _export(self):
-        rows = self.ctx.repo.list_work_orders()
+        rows = [
+            row
+            for row in self.ctx.repo.list_work_orders()
+            if not self.ctx.branch or row["branch"] == self.ctx.branch
+        ]
         headers = ["WO Number", "Branch", "Asset ID", "Title", "Priority", "Assigned To", "Scheduled", "Status", "Description"]
         data = [[r["wo_number"], r["branch"], r["asset_id"], r["title"], r["priority"], r["assigned_to"], r["scheduled_date"], r["status"], r["description"]] for r in rows]
         self.ctx.service.export_csv(headers, data, "work_orders.csv")
 
     def refresh(self):
-        rows = self.ctx.repo.list_work_orders()
+        rows = [
+            row
+            for row in self.ctx.repo.list_work_orders()
+            if not self.ctx.branch or row["branch"] == self.ctx.branch
+        ]
         counts = {"Open": 0, "Assigned": 0, "In Progress": 0, "Completed": 0}
         for row in rows:
             counts[row["status"]] = counts.get(row["status"], 0) + 1

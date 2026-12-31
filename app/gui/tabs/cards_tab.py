@@ -17,6 +17,7 @@ class CardsTab:
         top.pack(fill="x", padx=8, pady=8)
         self.search = labeled_entry(top, "Search", 220)
         self.branch = labeled_combo(top, "Branch", ["All", *BRANCHES], 120)
+        self.branch.master.pack_forget()
         self.dept = labeled_entry(top, "Department", 150)
         self.crit = labeled_combo(top, "Critical Alarm", ["All", "Y"], 120)
         ctk.CTkButton(top, text="Filter", command=self.refresh).pack(side="left", padx=8)
@@ -78,7 +79,7 @@ class CardsTab:
 
     def refresh(self):
         f = QueryFilters(
-            branch="" if self.branch.get() == "All" else self.branch.get(),
+            branch=self.ctx.branch,
             search=self.search.get().strip(),
             dept=self.dept.get().strip(),
         )

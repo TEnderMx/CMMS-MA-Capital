@@ -51,7 +51,10 @@ class VendorsTab:
         q = self.part_search.get().strip().lower()
         for i in self.parts_tree.get_children():
             self.parts_tree.delete(i)
-        parts = self.ctx.repo.list_parts_history()
+        parts = [
+            row for row in self.ctx.repo.list_parts_history()
+            if not self.ctx.branch or row["branch"] == self.ctx.branch
+        ]
         if q:
             parts = [p for p in parts if q in (p["part"] or "").lower() or q in (p["device"] or "").lower()]
         for p in parts:

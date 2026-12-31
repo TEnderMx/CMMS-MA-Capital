@@ -97,13 +97,21 @@ class RequestsTab:
             mb.showerror("Error", str(exc))
 
     def _export(self) -> None:
-        rows = self.ctx.repo.list_requests()
+        rows = [
+            row
+            for row in self.ctx.repo.list_requests()
+            if not self.ctx.branch or row["branch"] == self.ctx.branch
+        ]
         headers = ["Branch", "Device", "Department", "Priority", "Requested By", "Date", "Description", "Status"]
         data = [[r["branch"], r["device"], r["dept"], r["priority"], r["requested_by"], r["request_date"], r["description"], r["status"]] for r in rows]
         self.ctx.service.export_csv(headers, data, "maintenance_requests.csv")
 
     def refresh(self) -> None:
-        rows = self.ctx.repo.list_requests()
+        rows = [
+            row
+            for row in self.ctx.repo.list_requests()
+            if not self.ctx.branch or row["branch"] == self.ctx.branch
+        ]
         counts = {"New": 0, "Under Review": 0, "Converted to WO": 0, "Rejected": 0}
         for r in rows:
             counts[r["status"]] = counts.get(r["status"], 0) + 1

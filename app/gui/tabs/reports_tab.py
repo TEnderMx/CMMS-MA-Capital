@@ -26,6 +26,7 @@ class ReportsTab:
         top.pack(fill="x", padx=8, pady=8)
         self.r_type = labeled_combo(top, "Report Type", list(self.TYPES.keys()), 220)
         self.branch = labeled_combo(top, "Branch", ["All branches", *BRANCHES], 140)
+        self.branch.master.pack_forget()
         self.from_date = labeled_entry(top, "From", 120)
         self.to_date = labeled_entry(top, "To", 120)
         self.asset = labeled_entry(top, "Asset ID", 150)
@@ -37,7 +38,7 @@ class ReportsTab:
 
     def generate(self):
         kind = self.TYPES[self.r_type.get()]
-        branch = "" if self.branch.get() == "All branches" else self.branch.get()
+        branch = self.ctx.branch
         data = self.ctx.service.report_data(kind, branch=branch, start=self.from_date.get().strip(), end=self.to_date.get().strip(), asset_id=self.asset.get().strip())
         lines = [f"Report: {self.r_type.get()}", f"Branch: {branch or 'All branches'}", f"Generated: {date.today().isoformat()}", ""]
         if kind == "monthly":

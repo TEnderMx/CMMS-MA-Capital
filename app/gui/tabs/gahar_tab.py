@@ -15,6 +15,7 @@ class GaharTab:
         filt = ctk.CTkFrame(parent)
         filt.pack(fill="x", padx=8, pady=8)
         self.branch = labeled_combo(filt, "Branch", ["All", *BRANCHES], 120)
+        self.branch.master.pack_forget()
         self.status = labeled_combo(filt, "Status", ["All", "Met", "Partially Met", "Not Met", "Not Yet Assessed"], 160)
         ctk.CTkButton(filt, text="Apply", command=self.refresh).pack(side="left", padx=8)
 
@@ -54,11 +55,11 @@ class GaharTab:
 
     def refresh(self):
         rows = self.ctx.repo.list_gahar(
-            branch="" if self.branch.get() == "All" else self.branch.get(),
+            branch=self.ctx.branch,
             status="" if self.status.get() == "All" else self.status.get(),
         )
         counts = {"Met": 0, "Partially Met": 0, "Not Met": 0, "Not Yet Assessed": 0}
-        for r in self.ctx.repo.list_gahar():
+        for r in self.ctx.repo.list_gahar(branch=self.ctx.branch):
             counts[r["status"] or "Not Yet Assessed"] = counts.get(r["status"] or "Not Yet Assessed", 0) + 1
         self.kpis.configure(text=f"Met: {counts['Met']} | Partially Met: {counts['Partially Met']} | Not Met: {counts['Not Met']} | Not Yet Assessed: {counts['Not Yet Assessed']} | Total: {sum(counts.values())}")
         for i in self.tree.get_children():

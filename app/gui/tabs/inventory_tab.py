@@ -31,6 +31,7 @@ class InventoryTab:
         filters.pack(fill="x", padx=8)
         self.search = labeled_entry(filters, "Search", 220)
         self.f_branch = labeled_combo(filters, "Branch Filter", ["All", *BRANCHES], 140)
+        self.f_branch.master.pack_forget()
         self.f_status = labeled_combo(filters, "Status Filter", ["All", "Active", "Out of Service", "Under Repair", "Retired"], 160)
         ctk.CTkButton(filters, text="Apply", command=self.refresh).pack(side="left", padx=8)
 
@@ -63,7 +64,7 @@ class InventoryTab:
         for i in self.tree.get_children():
             self.tree.delete(i)
         f = QueryFilters(
-            branch="" if self.f_branch.get() == "All" else self.f_branch.get(),
+            branch=self.ctx.branch,
             status="" if self.f_status.get() == "All" else self.f_status.get(),
             search=self.search.get().strip(),
         )
