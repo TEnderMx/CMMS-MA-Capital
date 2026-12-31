@@ -16,6 +16,7 @@ class AnalysisTab:
         top = ctk.CTkFrame(parent)
         top.pack(fill="x", padx=8, pady=8)
         self.branch = labeled_combo(top, "View", ["All branches", *BRANCHES], 180)
+        self.branch.master.pack_forget()
         ctk.CTkButton(top, text="Refresh", command=self.refresh).pack(side="left", padx=8)
         self.kpis = ctk.CTkLabel(parent, text="")
         self.kpis.pack(anchor="w", padx=10, pady=4)
@@ -24,7 +25,7 @@ class AnalysisTab:
         self.refresh()
 
     def refresh(self):
-        branch = "" if self.branch.get() == "All branches" else self.branch.get()
+        branch = self.ctx.branch
         events = self.ctx.repo.list_events(QueryFilters(branch=branch))
         devices = self.ctx.repo.list_devices(QueryFilters(branch=branch))
         total_cost = sum(float(e["cost"] or 0) for e in events)

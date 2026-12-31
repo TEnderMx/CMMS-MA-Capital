@@ -19,6 +19,7 @@ class PendingTab:
         f = ctk.CTkFrame(parent)
         f.pack(fill="x", padx=8, pady=8)
         self.branch = labeled_combo(f, "Branch", ["All", *BRANCHES], 120)
+        self.branch.master.pack_forget()
         self.status_filter = labeled_combo(f, "Status", ["All", *[s for s in self.STATUSES if s]], 220)
         ctk.CTkButton(f, text="Apply", command=self.refresh).pack(side="left", padx=8)
 
@@ -44,7 +45,7 @@ class PendingTab:
         self.ctx.refresh_all()
 
     def refresh(self):
-        branch = "" if self.branch.get() == "All" else self.branch.get()
+        branch = self.ctx.branch
         status = "" if self.status_filter.get() == "All" else self.status_filter.get()
         summary = self.ctx.service.pending_summary(branch=branch, status=status)
         self.kpis.configure(text=f"Total Pending: {summary['total']} | Oldest Pending (days): {summary['oldest']}")

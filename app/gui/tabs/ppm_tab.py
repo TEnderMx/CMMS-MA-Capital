@@ -54,6 +54,7 @@ class PPMTab:
         controls = ctk.CTkFrame(visits_page, fg_color="transparent")
         controls.pack(fill="x", padx=4, pady=4)
         self.branch = labeled_combo(controls, "Branch", ["All", *BRANCHES], 115)
+        self.branch.master.pack_forget()
         self.year = labeled_entry(controls, "Year", 80)
         self.year.insert(0, str(date.today().year))
         self.month = labeled_combo(controls, "Month", ["All", *MONTH_NAMES], 90)
@@ -91,11 +92,13 @@ class PPMTab:
         )
         if not path:
             return
-        branch_dialog = ctk.CTkInputDialog(
-            text="Enter target branch (Capital, Sharq, or Gharb):",
-            title="Select PPM plan branch",
-        )
-        branch = branch_dialog.get_input()
+        branch = self.ctx.branch
+        if not branch:
+            branch_dialog = ctk.CTkInputDialog(
+                text="Enter target branch (Capital, Sharq, or Gharb):",
+                title="Select PPM plan branch",
+            )
+            branch = branch_dialog.get_input()
         if not branch or branch.strip() not in BRANCHES:
             if branch:
                 mb.showerror("PPM import", "Select Capital, Sharq, or Gharb.", parent=self.ctx.root)
@@ -360,7 +363,7 @@ class PPMTab:
             year = None
         month = MONTH_NAMES.index(self.month.get()) + 1 if self.month.get() in MONTH_NAMES else None
         rows = self.ctx.repo.list_ppm_jobs(
-            branch="" if self.branch.get() == "All" else self.branch.get(),
+            branch=self.ctx.branch,
             year=year,
             month=month,
             status="" if self.status.get() == "All" else self.status.get(),

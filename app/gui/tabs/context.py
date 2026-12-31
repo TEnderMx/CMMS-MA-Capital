@@ -18,6 +18,7 @@ class AppContext:
     root: ctk.CTk
     repo: ToolkitRepository
     service: ToolkitService
+    branch: str = ""
     tabs: list[Refreshable] = field(default_factory=list)
 
     def refresh_all(self) -> None:

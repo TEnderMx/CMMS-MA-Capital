@@ -54,7 +54,11 @@ class CostTab:
         self.ctx.refresh_all()
 
     def _export(self):
-        rows = self.ctx.repo.list_cost_reduction_log()
+        rows = [
+            row
+            for row in self.ctx.repo.list_cost_reduction_log()
+            if not self.ctx.branch or row["branch"] in ("", self.ctx.branch)
+        ]
         headers = ["Date", "Branch", "Action", "Estimated Saving (EGP/yr)"]
         data = [[r["log_date"], r["branch"], r["action"], r["est_saving"]] for r in rows]
         self.ctx.service.export_csv(headers, data, "cost_reduction_log.csv")
@@ -62,7 +66,11 @@ class CostTab:
     def refresh(self):
         events = self.ctx.repo.list_events()
         parts = self.ctx.repo.list_parts_history()
-        log = self.ctx.repo.list_cost_reduction_log()
+        log = [
+            row
+            for row in self.ctx.repo.list_cost_reduction_log()
+            if not self.ctx.branch or row["branch"] in ("", self.ctx.branch)
+        ]
         total_cost = sum(float(e["cost"] or 0) for e in events)
         priced = [float(e["cost"]) for e in events if float(e["cost"] or 0) > 0]
         avg = (sum(priced) / len(priced)) if priced else 0
