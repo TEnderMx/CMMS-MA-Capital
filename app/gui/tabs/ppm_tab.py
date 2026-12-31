@@ -32,44 +32,51 @@ class PPMTab:
         self.mobile_access = mobile_access
         self.qr_photo = None
 
-        controls = ctk.CTkFrame(parent)
-        controls.pack(fill="x", padx=8, pady=8)
-        self.branch = labeled_combo(controls, "Branch", ["All", *BRANCHES], 125)
-        self.year = labeled_entry(controls, "Plan year", 90)
-        self.year.insert(0, str(date.today().year))
-        self.month = labeled_combo(controls, "Month", ["All", *MONTH_NAMES], 100)
-        self.status = labeled_combo(controls, "Status", ["All", "Scheduled", "Completed"], 130)
-        self.search = labeled_entry(controls, "Search", 190)
-        ctk.CTkButton(controls, text="Apply", command=self.refresh).pack(side="left", padx=6, pady=(18, 4))
-        ctk.CTkButton(controls, text="Import PPM Plan", command=self._import).pack(side="left", padx=6, pady=(18, 4))
-        ctk.CTkButton(controls, text="Start Phone Access", command=self._start_phone_access).pack(side="left", padx=6, pady=(18, 4))
-        ctk.CTkButton(controls, text="Stop Phone Access", command=self._stop_phone_access).pack(side="left", padx=6, pady=(18, 4))
+        self.pages = ctk.CTkTabview(parent, segmented_button_selected_color="#1F6F5C")
+        self.pages.pack(fill="both", expand=True, padx=12, pady=8)
+        visits_page = self.pages.add("Visits")
+        checklist_page = self.pages.add("Checklist setup")
 
-        self.kpis = ctk.CTkLabel(parent, text="")
-        self.kpis.pack(anchor="w", padx=12, pady=(0, 4))
+        heading = ctk.CTkFrame(visits_page, fg_color="transparent")
+        heading.pack(fill="x", padx=8, pady=(8, 3))
+        ctk.CTkLabel(heading, text="Preventive maintenance", font=ctk.CTkFont(size=20, weight="bold")).pack(side="left")
+        self.phone_status = ctk.CTkLabel(heading, text="Phone access off", text_color="#607380")
+        self.phone_status.pack(side="left", padx=14)
+
+        actions = ctk.CTkFrame(visits_page, fg_color="transparent")
+        actions.pack(fill="x", padx=6, pady=3)
+        ctk.CTkButton(actions, text="Import plan", command=self._import, width=110).pack(side="left", padx=3)
+        ctk.CTkButton(actions, text="Start phone access", command=self._start_phone_access, width=145).pack(side="left", padx=3)
+        ctk.CTkButton(actions, text="Stop", command=self._stop_phone_access, width=70, fg_color="transparent", border_width=1, text_color="#0F2536").pack(side="left", padx=3)
+        ctk.CTkButton(actions, text="Complete visit", command=self._complete_selected, width=125).pack(side="right", padx=3)
+        ctk.CTkButton(actions, text="Device QR", command=self._show_qr, width=100, fg_color="transparent", border_width=1, text_color="#0F2536").pack(side="right", padx=3)
+
+        controls = ctk.CTkFrame(visits_page, fg_color="transparent")
+        controls.pack(fill="x", padx=4, pady=4)
+        self.branch = labeled_combo(controls, "Branch", ["All", *BRANCHES], 115)
+        self.year = labeled_entry(controls, "Year", 80)
+        self.year.insert(0, str(date.today().year))
+        self.month = labeled_combo(controls, "Month", ["All", *MONTH_NAMES], 90)
+        self.status = labeled_combo(controls, "Status", ["All", "Scheduled", "In Progress", "Completed"], 115)
+        self.search = labeled_entry(controls, "Find device", 170)
+        ctk.CTkButton(controls, text="Filter", command=self.refresh, width=72).pack(side="left", padx=6, pady=(18, 4))
+
+        self.kpis = ctk.CTkLabel(visits_page, text="")
+        self.kpis.pack(anchor="w", padx=16, pady=(0, 2))
         self.tree = make_tree(
-            parent,
-            ["ID", "Branch", "Year", "Month", "Asset ID", "Device", "Department", "Risk", "Assigned To", "Status"],
+            visits_page,
+            ["ID", "Schedule", "Asset ID", "Device", "Department", "Risk", "Assigned", "Status"],
             12,
         )
 
-        actions = ctk.CTkFrame(parent, fg_color="transparent")
-        actions.pack(fill="x", padx=10, pady=(0, 6))
-        ctk.CTkButton(actions, text="Complete Selected Visit", command=self._complete_selected).pack(side="left", padx=4)
-        ctk.CTkButton(actions, text="Show Selected Device QR", command=self._show_qr).pack(side="left", padx=4)
-        self.qr_label = ctk.CTkLabel(actions, text="Start phone access to create a QR code for a device.")
-        self.qr_label.pack(side="left", padx=12)
-
-        checklist = ctk.CTkFrame(parent)
-        checklist.pack(fill="x", padx=12, pady=(0, 10))
-        ctk.CTkLabel(checklist, text="Reusable PPM checklist (edit only to match approved facility procedures)").pack(anchor="w", padx=8, pady=(6, 0))
-        self.checklist = ctk.CTkTextbox(checklist, height=110)
-        self.checklist.pack(side="left", fill="x", expand=True, padx=8, pady=6)
-        checklist_actions = ctk.CTkFrame(checklist, fg_color="transparent")
-        checklist_actions.pack(side="left", padx=4)
-        ctk.CTkButton(checklist_actions, text="Add item", command=self._add_checklist_item).pack(pady=3)
-        ctk.CTkButton(checklist_actions, text="Update selected", command=self._update_checklist_item).pack(pady=3)
-        ctk.CTkButton(checklist_actions, text="Remove selected", command=self._remove_checklist_item).pack(pady=3)
+        ctk.CTkLabel(checklist_page, text="Checklist items", font=ctk.CTkFont(size=18, weight="bold")).pack(anchor="w", padx=12, pady=(12, 2))
+        ctk.CTkLabel(checklist_page, text="Edit the reusable list. Recorded visits keep their original item text.", text_color="#607380").pack(anchor="w", padx=12, pady=(0, 8))
+        self.checklist_tree = make_tree(checklist_page, ["Checklist item"], 10)
+        checklist_actions = ctk.CTkFrame(checklist_page, fg_color="transparent")
+        checklist_actions.pack(fill="x", padx=10, pady=(0, 10))
+        ctk.CTkButton(checklist_actions, text="Add", command=self._add_checklist_item, width=80).pack(side="left", padx=3)
+        ctk.CTkButton(checklist_actions, text="Edit", command=self._update_checklist_item, width=80, fg_color="transparent", border_width=1, text_color="#0F2536").pack(side="left", padx=3)
+        ctk.CTkButton(checklist_actions, text="Remove", command=self._remove_checklist_item, width=85, fg_color="transparent", border_width=1, text_color="#B3261E").pack(side="left", padx=3)
         self.checklist_items = []
         self._refresh_checklist()
         self.refresh()
@@ -130,7 +137,7 @@ class PPMTab:
         ):
             return
 
-        self.qr_label.configure(text="Starting secure phone access…", image=None)
+        self.phone_status.configure(text="Starting phone access…")
 
         def start() -> None:
             error = None
@@ -144,15 +151,16 @@ class PPMTab:
 
     def _phone_started(self, error: Exception | None) -> None:
         if error:
-            self.qr_label.configure(text="Phone access did not start.", image=None)
+            self.phone_status.configure(text="Phone access off")
             mb.showerror("Phone PPM unavailable", str(error), parent=self.ctx.root)
             return
+        self.phone_status.configure(text=f"Phone access on · {self.mobile_access.public_url}")
         self._show_qr()
 
     def _stop_phone_access(self) -> None:
         self.mobile_access.stop()
         self.qr_photo = None
-        self.qr_label.configure(text="Phone access is stopped.", image=None)
+        self.phone_status.configure(text="Phone access off")
 
     def _selected(self):
         selected = self.tree.selection()
@@ -174,11 +182,22 @@ class PPMTab:
         except RuntimeError as exc:
             mb.showerror("Phone PPM", str(exc), parent=self.ctx.root)
             return
-        image = qrcode.make(url)
-        image = image.resize((150, 150))
+        image = qrcode.make(url).resize((260, 260))
         self.qr_photo = ImageTk.PhotoImage(image)
-        self.qr_label.configure(image=self.qr_photo, text="")
-        mb.showinfo("Device phone link", url, parent=self.ctx.root)
+        dialog = ctk.CTkToplevel(self.ctx.root)
+        dialog.title("Device QR link")
+        dialog.geometry("330x390")
+        dialog.transient(self.ctx.root)
+        ctk.CTkLabel(dialog, text=f"{job['device']} · {job['asset_id']}", wraplength=290).pack(padx=12, pady=(14, 4))
+        ctk.CTkLabel(dialog, text="Scan to open this device’s PPM visits", text_color="#607380").pack(pady=2)
+        ctk.CTkLabel(dialog, image=self.qr_photo, text="").pack(pady=8)
+        ctk.CTkButton(dialog, text="Copy link", command=lambda: self._copy_url(url, dialog)).pack(pady=(0, 12))
+
+    @staticmethod
+    def _copy_url(url: str, dialog: ctk.CTkToplevel) -> None:
+        dialog.clipboard_clear()
+        dialog.clipboard_append(url)
+        mb.showinfo("Device QR link", "Link copied.", parent=dialog)
 
     def _complete_selected(self) -> None:
         job_id = self._selected()
@@ -192,38 +211,81 @@ class PPMTab:
             mb.showinfo("PPM visit", "This visit is already completed.", parent=self.ctx.root)
             return
         dialog = ctk.CTkToplevel(self.ctx.root)
-        dialog.title(f"Complete PPM · {job['device']} · {job['asset_id']}")
+        dialog.title(f"PPM checklist · {job['device']} · {job['asset_id']}")
         dialog.geometry("720x760")
         dialog.transient(self.ctx.root)
         ctk.CTkLabel(dialog, text=f"{job['device']} · {job['asset_id']} · {job['dept']}").pack(anchor="w", padx=16, pady=12)
         items = self.ctx.repo.list_ppm_checklist_items()
         answers: dict[int, tuple[ctk.StringVar, ctk.CTkEntry]] = {}
+        saved = {
+            int(row["item_id"]): row
+            for row in self.ctx.repo.conn.execute(
+                "SELECT * FROM ppm_checklist_results WHERE job_id=?", (job_id,)
+            )
+        }
         body = ctk.CTkScrollableFrame(dialog)
         body.pack(fill="both", expand=True, padx=12)
+        progress_label = ctk.CTkLabel(dialog, text="")
+        progress_label.pack(anchor="w", padx=16, pady=(4, 0))
+
+        def update_progress(_value=None) -> None:
+            checked = sum(result.get() != "Not checked" for result, _notes in answers.values())
+            progress_label.configure(text=f"{checked} of {len(items)} checklist items completed")
+
         for item in items:
             frame = ctk.CTkFrame(body)
             frame.pack(fill="x", padx=4, pady=4)
             ctk.CTkLabel(frame, text=item["label"], wraplength=660, justify="left").pack(anchor="w", padx=8, pady=4)
-            result = ctk.StringVar(value="Pass")
-            ctk.CTkSegmentedButton(frame, values=["Pass", "Needs attention", "Not applicable"], variable=result).pack(fill="x", padx=8)
+            old = saved.get(int(item["id"]))
+            result = ctk.StringVar(value=old["result"] if old else "Not checked")
+            ctk.CTkComboBox(
+                frame,
+                values=["Not checked", "Pass", "Needs attention", "Not applicable"],
+                variable=result,
+                command=update_progress,
+            ).pack(fill="x", padx=8)
             notes = ctk.CTkEntry(frame, placeholder_text="Item notes (optional)")
+            if old and old["notes"]:
+                notes.insert(0, old["notes"])
             notes.pack(fill="x", padx=8, pady=6)
             answers[int(item["id"])] = (result, notes)
-        ctk.CTkLabel(dialog, text="Completed by").pack(anchor="w", padx=16, pady=(8, 0))
+        update_progress()
+        ctk.CTkLabel(dialog, text="Completed by (required to complete)").pack(anchor="w", padx=16, pady=(8, 0))
         completed_by = ctk.CTkEntry(dialog, placeholder_text="Name")
+        if job["completed_by"]:
+            completed_by.insert(0, job["completed_by"])
         completed_by.pack(fill="x", padx=16)
         ctk.CTkLabel(dialog, text="Findings / follow-up").pack(anchor="w", padx=16, pady=(8, 0))
         findings = ctk.CTkTextbox(dialog, height=75)
+        if job["findings"]:
+            findings.insert("1.0", job["findings"])
         findings.pack(fill="x", padx=16)
 
-        def save() -> None:
+        def current_results():
+            return {
+                item_id: (result.get(), notes.get())
+                for item_id, (result, notes) in answers.items()
+            }
+
+        def save_progress() -> None:
+            try:
+                self.ctx.repo.save_ppm_progress(
+                    job_id,
+                    current_results(),
+                    findings=findings.get("1.0", "end").strip(),
+                    completed_by=completed_by.get().strip(),
+                )
+                self.ctx.repo.conn.commit()
+                self.ctx.refresh_all()
+                mb.showinfo("PPM progress", "Checklist progress saved.", parent=dialog)
+            except Exception as exc:
+                mb.showerror("PPM progress", str(exc), parent=dialog)
+
+        def complete() -> None:
             try:
                 self.ctx.repo.complete_ppm_job(
                     job_id,
-                    {
-                        item_id: (result.get(), notes.get())
-                        for item_id, (result, notes) in answers.items()
-                    },
+                    current_results(),
                     findings=findings.get("1.0", "end").strip(),
                     completed_by=completed_by.get().strip(),
                 )
@@ -233,31 +295,29 @@ class PPMTab:
             except Exception as exc:
                 mb.showerror("PPM completion failed", str(exc), parent=dialog)
 
-        ctk.CTkButton(dialog, text="Save completed PPM", command=save).pack(pady=12)
+        buttons = ctk.CTkFrame(dialog, fg_color="transparent")
+        buttons.pack(fill="x", padx=12, pady=12)
+        ctk.CTkButton(buttons, text="Save progress", command=save_progress, fg_color="transparent", border_width=1, text_color="#0F2536").pack(side="left")
+        ctk.CTkButton(buttons, text="Complete visit", command=complete).pack(side="right")
 
     def _refresh_checklist(self) -> None:
         self.checklist_items = self.ctx.repo.list_ppm_checklist_items()
-        self.checklist.delete("1.0", "end")
-        self.checklist.insert(
-            "1.0",
-            "\n".join(f"{item['id']}. {item['label']}" for item in self.checklist_items),
-        )
+        for row in self.checklist_tree.get_children():
+            self.checklist_tree.delete(row)
+        for item in self.checklist_items:
+            self.checklist_tree.insert("", "end", iid=str(item["id"]), values=(item["label"],))
 
     def _checklist_selection(self):
-        selection = self.checklist.tag_ranges("sel")
+        selection = self.checklist_tree.selection()
         if not selection:
-            mb.showinfo("PPM checklist", "Select text on the checklist item you want to change.", parent=self.ctx.root)
+            mb.showinfo("PPM checklist", "Select a checklist item first.", parent=self.ctx.root)
             return None
-        selected_text = self.checklist.get(*selection).strip()
-        return next(
-            (item for item in self.checklist_items if selected_text == f"{item['id']}. {item['label']}"),
-            None,
-        )
+        return next((item for item in self.checklist_items if str(item["id"]) == selection[0]), None)
 
     def _add_checklist_item(self) -> None:
         if not self.authorize():
             return
-        dialog = ctk.CTkInputDialog(text="Checklist item (use your approved local procedure):", title="Add PPM checklist item")
+        dialog = ctk.CTkInputDialog(text="Checklist item:", title="Add PPM checklist item")
         label = dialog.get_input()
         if label and label.strip():
             try:
@@ -317,9 +377,7 @@ class PPMTab:
                 "end",
                 values=(
                     row["id"],
-                    row["branch"],
-                    row["plan_year"],
-                    MONTH_NAMES[int(row["scheduled_month"]) - 1],
+                    f"{row['branch']} · {MONTH_NAMES[int(row['scheduled_month']) - 1]} {row['plan_year']}",
                     row["asset_id"],
                     row["device"],
                     row["dept"],

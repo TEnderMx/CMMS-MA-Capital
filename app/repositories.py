@@ -356,8 +356,10 @@ class ToolkitRepository:
                     text += f" ({notes.strip()})"
                 checklist_notes.append(text)
                 self.conn.execute(
-                    """INSERT INTO ppm_checklist_results(job_id, item_id, item_label, result, notes)
-                    VALUES(?,?,?,?,?)""",
+                        """INSERT INTO ppm_checklist_results(job_id, item_id, item_label, result, notes)
+                        VALUES(?,?,?,?,?)
+                        ON CONFLICT(job_id, item_id) DO UPDATE SET
+                            item_label=excluded.item_label, result=excluded.result, notes=excluded.notes""",
                     (job_id, item["id"], item["label"], result, notes.strip()),
                 )
             event_notes = f"Checklist: {'; '.join(checklist_notes)}"
@@ -390,6 +392,54 @@ class ToolkitRepository:
                     completed_by.strip(),
                     completed_date,
                     event_cursor.lastrowid,
+                    job_id,
+                ),
+            )
+
+    def save_ppm_progress(
+        self,
+        job_id: int,
+        results: dict[int, tuple[str, str]],
+        findings: str = "",
+        completed_by: str = "",
+    ) -> None:
+        allowed = {"Not checked", "Pass", "Needs attention", "Not applicable"}
+        with self.conn:
+            job = self.get_ppm_job(job_id)
+            if job is None:
+                raise ValueError("PPM visit was not found.")
+            if job["status"] == "Completed":
+                raise ValueError("This PPM visit is already completed.")
+            items = self.list_ppm_checklist_items()
+            expected = {int(item["id"]): item for item in items}
+            if not set(results).issubset(expected):
+                raise ValueError("The submitted checklist contains unknown items.")
+
+            in_progress = False
+            for item_id, (result, notes) in results.items():
+                if result not in allowed:
+                    raise ValueError("Select a valid checklist result.")
+                if result != "Not checked" or notes.strip():
+                    in_progress = True
+                item = expected[item_id]
+                self.conn.execute(
+                    """INSERT INTO ppm_checklist_results(job_id, item_id, item_label, result, notes)
+                    VALUES(?,?,?,?,?)
+                    ON CONFLICT(job_id, item_id) DO UPDATE SET
+                        item_label=excluded.item_label, result=excluded.result, notes=excluded.notes""",
+                    (job_id, item_id, item["label"], result, notes.strip()),
+                )
+            self.conn.execute(
+                """UPDATE ppm_jobs SET status=?,
+                findings=CASE WHEN ? != '' THEN ? ELSE findings END,
+                completed_by=CASE WHEN ? != '' THEN ? ELSE completed_by END,
+                updated_at=CURRENT_TIMESTAMP WHERE id=?""",
+                (
+                    "In Progress" if in_progress else "Scheduled",
+                    findings.strip(),
+                    findings.strip(),
+                    completed_by.strip(),
+                    completed_by.strip(),
                     job_id,
                 ),
             )

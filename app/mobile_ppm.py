@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import html
 import http.cookies
 import json
@@ -16,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from app.admin_auth import verify_admin_password
+from app.config import BRANCHES
 from app.database import get_connection
 from app.repositories import ToolkitRepository
 
@@ -138,10 +140,20 @@ class _PPMHandler(BaseHTTPRequestHandler):
         with get_connection(self.server.db_path) as conn:
             return ToolkitRepository(conn).list_ppm_jobs(branch=branch, search=asset_id)
 
-    def _device_page(self, query: dict[str, list[str]]) -> None:
+    def _device_page(self, request_path: str, query: dict[str, list[str]]) -> None:
         branch = self._one(query, "branch")
         asset_id = self._one(query, "asset_id")
+        if request_path.startswith("/device/"):
+            token = request_path.removeprefix("/device/").split("/", 1)[0]
+            try:
+                decoded = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
+                branch, asset_id = json.loads(decoded.decode("utf-8"))
+            except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+                branch, asset_id = "", ""
         if not branch or not asset_id:
+            self._respond(400, _page("Device required", "<h1>Invalid device link</h1>"))
+            return
+        if not isinstance(branch, str) or branch not in BRANCHES or not isinstance(asset_id, str):
             self._respond(400, _page("Device required", "<h1>Invalid device link</h1>"))
             return
         with get_connection(self.server.db_path) as conn:
@@ -163,7 +175,7 @@ class _PPMHandler(BaseHTTPRequestHandler):
         )
         for job in jobs:
             month_name = time.strftime("%B", time.strptime(str(job["scheduled_month"]), "%m"))
-            status = "Completed" if job["status"] == "Completed" else "Scheduled"
+            status = job["status"]
             body += (
                 f"<div class='card'><strong>{_escape(month_name)} {_escape(job['plan_year'])}</strong>"
                 f"<p class='status'>{status}</p>"
@@ -212,21 +224,22 @@ class _PPMHandler(BaseHTTPRequestHandler):
         )
         for item in items:
             old = results.get(int(item["id"]))
-            selected = old["result"] if old else "Pass"
+            selected = old["result"] if old else "Not checked"
             body += (
                 f"<div class='card'><label for='r{item['id']}'>{_escape(item['label'])}</label>"
                 f"<select id='r{item['id']}' name='result_{item['id']}'>"
                 + "".join(
-                    f"<option value='{value}'{' selected' if value == selected else ''}>{value}</option>"
-                    for value in ("Pass", "Needs attention", "Not applicable")
+                        f"<option value='{value}'{' selected' if value == selected else ''}>{value}</option>"
+                        for value in ("Not checked", "Pass", "Needs attention", "Not applicable")
                 )
                 + f"</select><label for='n{item['id']}'>Item notes</label>"
                 f"<textarea id='n{item['id']}' name='notes_{item['id']}'>{_escape(old['notes'] if old else '')}</textarea></div>"
             )
         body += (
-            '<label for="completed_by">Completed by</label><input id="completed_by" name="completed_by" required>'
+            '<label for="completed_by">Completed by (required to complete)</label><input id="completed_by" name="completed_by">'
             '<label for="findings">Findings / follow-up</label><textarea id="findings" name="findings"></textarea>'
-            '<button type="submit">Save completed PPM</button></form>'
+            '<button type="submit" name="action" value="save">Save progress</button>'
+            '<button type="submit" name="action" value="complete">Complete visit</button></form>'
         )
         self._respond(200, _page("Complete PPM checklist", body))
 
@@ -245,7 +258,9 @@ class _PPMHandler(BaseHTTPRequestHandler):
             self._redirect(f"/login?next={next_path}")
             return
         if parsed.path == "/device":
-            self._device_page(query)
+            self._device_page(parsed.path, query)
+        elif parsed.path.startswith("/device/"):
+            self._device_page(parsed.path, query)
         elif parsed.path == "/job":
             try:
                 self._job_page(int(self._one(query, "id")), session[1])
@@ -341,14 +356,31 @@ class _PPMHandler(BaseHTTPRequestHandler):
                     for item in items
                 }
                 completed_by = self._one(form, "completed_by").strip()
-                if not completed_by:
-                    raise ValueError("Enter the name of the person completing this PPM.")
-                repo.complete_ppm_job(
-                    job_id,
-                    results,
-                    findings=self._one(form, "findings"),
-                    completed_by=completed_by,
-                )
+                action = self._one(form, "action")
+                if action == "save":
+                    repo.save_ppm_progress(
+                        job_id,
+                        results,
+                        findings=self._one(form, "findings"),
+                        completed_by=completed_by,
+                    )
+                elif action == "complete":
+                    repo.save_ppm_progress(
+                        job_id,
+                        results,
+                        findings=self._one(form, "findings"),
+                        completed_by=completed_by,
+                    )
+                    if not completed_by:
+                        raise ValueError("Enter the name of the person completing this PPM.")
+                    repo.complete_ppm_job(
+                        job_id,
+                        results,
+                        findings=self._one(form, "findings"),
+                        completed_by=completed_by,
+                    )
+                else:
+                    raise ValueError("Select Save progress or Complete visit.")
             self._redirect(f"/job?id={job_id}")
         except (ValueError, sqlite3.Error) as exc:
             try:
@@ -422,8 +454,12 @@ class MobilePPMAccess:
     def device_url(self, branch: str, asset_id: str) -> str:
         if not self.public_url:
             raise RuntimeError("Start the ngrok tunnel before generating a phone QR code.")
-        query = urllib.parse.urlencode({"branch": branch, "asset_id": asset_id})
-        return f"{self.public_url}/device?{query}"
+        if branch not in BRANCHES or not asset_id:
+            raise ValueError("A valid branch and asset ID are required for a device link.")
+        token = base64.urlsafe_b64encode(
+            json.dumps([branch, asset_id], ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        ).decode("ascii").rstrip("=")
+        return f"{self.public_url}/device/{token}"
 
     def stop(self) -> None:
         process, self.ngrok = self.ngrok, None

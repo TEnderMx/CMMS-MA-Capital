@@ -30,7 +30,7 @@ FONT = "Segoe UI"
 
 def configure_theme() -> None:
     """Configure the application-wide CustomTkinter appearance."""
-    ctk.set_appearance_mode("dark")
+    ctk.set_appearance_mode("light")
     ctk.set_default_color_theme("green")
 
 

@@ -212,14 +212,45 @@ class MobilePPMTests(unittest.TestCase):
         self.assertIn("January 2030", device_page)
         job_id = int(re.search(r"/job\?id=(\d+)", device_page).group(1))
 
+        self.access.public_url = "https://ppm.example"
+        qr_url = self.access.device_url("Capital", "CA-ICU-MON-001")
+        qr_path = urllib.parse.urlsplit(qr_url).path
+        response, tokenized_page = self._request(
+            "GET",
+            qr_path,
+            headers={"Cookie": session_cookie},
+        )
+        self.assertEqual(response.status, 200)
+        self.assertIn("CA-ICU-MON-001", tokenized_page)
+
         response, checklist = self._request(
             "GET", f"/job?id={job_id}", headers={"Cookie": session_cookie}
         )
         self.assertEqual(response.status, 200)
-        self.assertIn("Save completed PPM", checklist)
+        self.assertIn("Save progress", checklist)
+        self.assertIn("Not checked", checklist)
         items = re.findall(r"name=['\"]result_(\d+)['\"]", checklist)
         self.assertEqual(len(items), 5)
         fields = {"csrf": csrf, "completed_by": "Phone technician", "findings": "No issue"}
+        fields.update({f"result_{item_id}": "Not checked" for item_id in items})
+        fields.update({f"notes_{item_id}": "" for item_id in items})
+        fields[f"result_{items[0]}"] = "Pass"
+        fields["action"] = "save"
+        response, _ = self._request(
+            "POST",
+            f"/job?id={job_id}",
+            urllib.parse.urlencode(fields),
+            {
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Cookie": session_cookie,
+            },
+        )
+        self.assertEqual(response.status, 303)
+        with get_connection(self.db) as conn:
+            job = conn.execute("SELECT status, findings FROM ppm_jobs WHERE id=?", (job_id,)).fetchone()
+            self.assertEqual((job["status"], job["findings"]), ("In Progress", "No issue"))
+
+        fields["action"] = "complete"
         fields.update({f"result_{item_id}": "Pass" for item_id in items})
         fields.update({f"notes_{item_id}": "" for item_id in items})
         invalid_csrf = dict(fields, csrf="not-the-session-token")

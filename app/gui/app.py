@@ -131,7 +131,6 @@ def launch_app() -> None:
     ctk.CTkButton(controls, text="Change Password", width=120, fg_color=COLORS["surface_alt"], text_color=COLORS["text"], command=lambda: _change_password(root, conn)).pack(side="left", padx=4)
     mode_switch = ctk.CTkSwitch(controls, text="Dark mode", command=lambda: ctk.set_appearance_mode("dark" if mode_switch.get() else "light"), text_color=COLORS["text"])
     mode_switch.pack(side="left", padx=10)
-    mode_switch.select()
     ctk.CTkLabel(controls, text="SQLite · Connected", fg_color=COLORS["accent_soft"], text_color=COLORS["accent"], corner_radius=14, padx=12, pady=5, font=ctk.CTkFont(size=11, weight="bold")).pack(side="left")
 
     tabview = ctk.CTkTabview(root, fg_color=COLORS["surface"], segmented_button_fg_color=COLORS["surface_alt"], segmented_button_selected_color=COLORS["accent"], segmented_button_selected_hover_color=COLORS["accent_hover"], segmented_button_unselected_color=COLORS["surface_alt"], segmented_button_unselected_hover_color=COLORS["border"], text_color=COLORS["text"], corner_radius=12)
