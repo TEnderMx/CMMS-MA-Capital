@@ -1,9 +1,15 @@
 from __future__ import annotations
 
-import tkinter.filedialog as fd
+import os
+import tempfile
+import uuid
+import webbrowser
+from pathlib import Path
 
 import customtkinter as ctk
+import tkinter.messagebox as mb
 
+from app.device_cards import render_device_cards
 from app.config import BRANCHES
 from app.gui.tabs.context import AppContext
 from app.gui.theme import GHOST
@@ -24,46 +30,25 @@ class CardsTab:
         ctk.CTkButton(top, text="Filter", command=self.refresh, **GHOST).pack(side="left", padx=8)
 
         self.tree = make_tree(parent, ["Branch", "Asset ID", "Device", "Department", "Model", "Serial", "Critical"], 14)
+        self.tree.configure(selectmode="extended")
         actions = form_row(parent)
         actions.pack(fill="x", padx=8, pady=6)
-        ctk.CTkButton(actions, text="Generate Selected Cards", command=self._generate_selected).pack(side="left", padx=8)
-        ctk.CTkButton(actions, text="Generate All Filtered", command=self._generate_all, **GHOST).pack(side="left", padx=6)
-        self.output = ctk.CTkTextbox(parent, height=180)
-        self.output.pack(fill="both", expand=True, padx=8, pady=8)
+        ctk.CTkButton(actions, text="Print selected cards", command=self._generate_selected).pack(side="left", padx=8)
+        ctk.CTkButton(actions, text="Print all filtered", command=self._generate_all, **GHOST).pack(side="left", padx=6)
         self.filtered_rows = []
         self.refresh()
 
-    def _card_text(self, row) -> str:
-        return (
-            f"DEVICE PROFILE CARD\n"
-            f"Branch: {row['branch']}\n"
-            f"Asset ID: {row['asset_id']}\n"
-            f"Device: {row['device']}\n"
-            f"Department: {row['dept']}\n"
-            f"Model/Serial: {row['model']} / {row['serial']}\n"
-            f"Manufacturer: {row['mfr']}\n"
-            f"Status: {row['status']}\n"
-            f"\nPPM CARD\n"
-            f"Last PM: {row['last_pm'] or '-'}\n"
-            f"Next PM: {row['next_pm'] or '-'}\n"
-            f"Last Cal: {row['last_cal'] or '-'}\n"
-            f"Next Cal: {row['next_cal'] or '-'}\n"
-            f"Maint Vendor: {row['maint_vendor'] or 'Not yet on file'}\n"
-            "-" * 40
-        )
-
-    def _write_output(self, rows):
+    def _print_rows(self, rows) -> None:
         if not rows:
-            self.output.delete("1.0", "end")
-            self.output.insert("1.0", "No devices selected.")
+            mb.showinfo("Device cards", "Select one or more devices first.", parent=self.ctx.root)
             return
-        txt = "\n\n".join(self._card_text(r) for r in rows)
-        self.output.delete("1.0", "end")
-        self.output.insert("1.0", txt)
-        path = fd.asksaveasfilename(defaultextension=".txt", initialfile="device_cards.txt", filetypes=[("Text", "*.txt")])
-        if path:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(txt)
+        path = Path(tempfile.gettempdir()) / f"capital_device_cards_{uuid.uuid4().hex}.html"
+        try:
+            path.write_text(render_device_cards(rows), encoding="utf-8")
+            if not webbrowser.open(path.as_uri()):
+                os.startfile(path)
+        except OSError as exc:
+            mb.showerror("Device cards", f"Could not open the print view: {exc}", parent=self.ctx.root)
 
     def _generate_selected(self):
         rows = []
@@ -73,10 +58,10 @@ class CardsTab:
                 if (r["branch"], r["asset_id"]) == (vals[0], vals[1]):
                     rows.append(r)
                     break
-        self._write_output(rows)
+        self._print_rows(rows)
 
     def _generate_all(self):
-        self._write_output(self.filtered_rows)
+        self._print_rows(self.filtered_rows)
 
     def refresh(self):
         f = QueryFilters(

@@ -80,6 +80,22 @@ class ServiceTests(unittest.TestCase):
         rows = self.repo.list_devices(QueryFilters(branch="Gharb", search="monitor"))
         self.assertIsInstance(rows, list)
 
+    def test_device_search_matches_device_name_serial_and_asset_code(self):
+        self.repo.add_device(
+            {
+                "branch": "Capital",
+                "asset_id": "CA-SEARCH-001",
+                "device": "Portable Monitor",
+                "serial": "SN-SEARCH-998",
+                "status": "Active",
+            }
+        )
+        self.repo.conn.commit()
+        for query in ("portable monitor", "sn-search-998", "ca-search-001"):
+            with self.subTest(query=query):
+                rows = self.repo.list_devices(QueryFilters(branch="Capital", search=query))
+                self.assertEqual([row["asset_id"] for row in rows], ["CA-SEARCH-001"])
+
 
 if __name__ == "__main__":
     unittest.main()

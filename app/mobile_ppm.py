@@ -16,7 +16,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from app.admin_auth import verify_admin_password
+from app.admin_auth import verify_ppm_user
 from app.config import BRANCHES
 from app.database import get_connection
 from app.repositories import ToolkitRepository
@@ -51,7 +51,7 @@ class _PPMServer(ThreadingHTTPServer):
     def __init__(self, address: tuple[str, int], db_path: Path):
         super().__init__(address, _PPMHandler)
         self.db_path = db_path
-        self.sessions: dict[str, tuple[float, str]] = {}
+        self.sessions: dict[str, tuple[float, str, str]] = {}
         self.login_attempts: dict[str, list[float]] = {}
         self.state_lock = threading.Lock()
 
@@ -98,14 +98,25 @@ class _PPMHandler(BaseHTTPRequestHandler):
         except http.cookies.CookieError:
             return ""
 
-    def _session(self) -> tuple[str, str] | None:
+    def _session(self) -> tuple[str, str, str] | None:
         token = self._cookie_value("ppm_session")
         if not token:
             return None
         with self.server.state_lock:
             session = self.server.sessions.get(token)
             if session and time.time() - session[0] <= SESSION_SECONDS:
-                return token, session[1]
+                current = (token, session[1], session[2])
+            else:
+                self.server.sessions.pop(token, None)
+                return None
+        with get_connection(self.server.db_path) as conn:
+            active = conn.execute(
+                "SELECT 1 FROM ppm_users WHERE username=? COLLATE NOCASE AND active=1",
+                (current[2],),
+            ).fetchone()
+        if active:
+            return current
+        with self.server.state_lock:
             self.server.sessions.pop(token, None)
         return None
 
@@ -124,12 +135,14 @@ class _PPMHandler(BaseHTTPRequestHandler):
     def _login_page(self, message: str = "", next_path: str = "/") -> None:
         nonce = uuid.uuid4().hex
         body = (
-            "<h1>Biomedical PPM</h1><p class='muted'>Sign in with the admin password configured in the desktop app.</p>"
+            "<h1>Biomedical PPM</h1><p class='muted'>Sign in with your PPM account.</p>"
             + (f"<p role='alert'>{_escape(message)}</p>" if message else "")
             + '<form method="post" action="/login">'
             + f'<input type="hidden" name="nonce" value="{nonce}">'
             + f'<input type="hidden" name="next" value="{_escape(next_path)}">'
-            + '<label for="password">Admin password</label>'
+            + '<label for="username">Username</label>'
+            + '<input id="username" name="username" autocomplete="username" required>'
+            + '<label for="password">PPM password</label>'
             + '<input id="password" name="password" type="password" autocomplete="current-password" required>'
             + '<button type="submit">Sign in</button></form>'
         )
@@ -188,7 +201,7 @@ class _PPMHandler(BaseHTTPRequestHandler):
             )
         self._respond(200, _page("Device PPM schedule", body))
 
-    def _job_page(self, job_id: int, csrf: str, error: str = "") -> None:
+    def _job_page(self, job_id: int, csrf: str, username: str, error: str = "") -> None:
         with get_connection(self.server.db_path) as conn:
             repo = ToolkitRepository(conn)
             job = repo.get_ppm_job(job_id)
@@ -236,7 +249,7 @@ class _PPMHandler(BaseHTTPRequestHandler):
                 f"<textarea id='n{item['id']}' name='notes_{item['id']}'>{_escape(old['notes'] if old else '')}</textarea></div>"
             )
         body += (
-            '<label for="completed_by">Completed by (required to complete)</label><input id="completed_by" name="completed_by">'
+            f'<label for="completed_by">Signed in as</label><input id="completed_by" value="{_escape(username)}" readonly>'
             '<label for="findings">Findings / follow-up</label><textarea id="findings" name="findings"></textarea>'
             '<button type="submit" name="action" value="save">Save progress</button>'
             '<button type="submit" name="action" value="complete">Complete visit</button></form>'
@@ -263,7 +276,7 @@ class _PPMHandler(BaseHTTPRequestHandler):
             self._device_page(parsed.path, query)
         elif parsed.path == "/job":
             try:
-                self._job_page(int(self._one(query, "id")), session[1])
+                self._job_page(int(self._one(query, "id")), session[1], session[2])
             except (TypeError, ValueError):
                 self._respond(400, _page("Invalid visit", "<h1>Invalid PPM visit.</h1>"))
         elif parsed.path == "/":
@@ -301,16 +314,17 @@ class _PPMHandler(BaseHTTPRequestHandler):
                     return
                 attempts.append(now)
                 self.server.login_attempts[address] = attempts
+            username = self._one(form, "username")
             password = self._one(form, "password")
             with get_connection(self.server.db_path) as conn:
-                authenticated = verify_admin_password(conn, password)
-            if not authenticated:
-                self._login_page("Incorrect password.")
+                authenticated_user = verify_ppm_user(conn, username, password)
+            if not authenticated_user:
+                self._login_page("Invalid PPM username or password.")
                 return
             token = uuid.uuid4().hex + uuid.uuid4().hex
             csrf = uuid.uuid4().hex
             with self.server.state_lock:
-                self.server.sessions[token] = (now, csrf)
+                self.server.sessions[token] = (now, csrf, authenticated_user)
                 self.server.login_attempts.pop(address, None)
             next_path = self._one(form, "next")
             if not next_path.startswith("/") or next_path.startswith("//"):
@@ -355,7 +369,7 @@ class _PPMHandler(BaseHTTPRequestHandler):
                     )
                     for item in items
                 }
-                completed_by = self._one(form, "completed_by").strip()
+                completed_by = session[2]
                 action = self._one(form, "action")
                 if action == "save":
                     repo.save_ppm_progress(
@@ -388,7 +402,7 @@ class _PPMHandler(BaseHTTPRequestHandler):
             except UnboundLocalError:
                 self._respond(400, _page("Invalid visit", "<h1>Invalid PPM visit.</h1>"))
             else:
-                self._job_page(job_id, session[1], str(exc))
+                self._job_page(job_id, session[1], session[2], str(exc))
 
 
 class MobilePPMAccess:

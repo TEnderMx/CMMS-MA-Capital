@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-from app.config import DB_PATH, HTML_SOURCE_PATH
+from app.config import BRANCHES, DB_PATH, HTML_SOURCE_PATH, LEGACY_DB_PATHS
 from app.seed_loader import load_seed_data
 
 
@@ -212,6 +212,13 @@ CREATE TABLE IF NOT EXISTS ppm_checklist_results (
     notes TEXT,
     UNIQUE(job_id, item_id)
 );
+CREATE TABLE IF NOT EXISTS ppm_users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    password_hash TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 
@@ -245,6 +252,9 @@ def _seed(conn: sqlite3.Connection, html_source: Path) -> None:
     if not html_source.exists():
         return
     data = load_seed_data(html_source)
+    capital_only = lambda key: [
+        row for row in data[key] if row.get("branch", BRANCHES[0]) == BRANCHES[0]
+    ]
 
     conn.executemany(
         """
@@ -284,7 +294,7 @@ def _seed(conn: sqlite3.Connection, html_source: Path) -> None:
                 "next_cal": r.get("nextCal", ""),
                 "source_hash": _row_hash(r),
             }
-            for r in data["DEVICE_DATA"]
+            for r in capital_only("DEVICE_DATA")
         ],
     )
 
@@ -326,7 +336,7 @@ def _seed(conn: sqlite3.Connection, html_source: Path) -> None:
                 "resolved_date": r.get("resolvedDate", ""),
                 "source_hash": _row_hash(r),
             }
-            for r in data["EVENT_DATA"]
+            for r in capital_only("EVENT_DATA")
         ],
     )
 
@@ -411,7 +421,7 @@ def _seed(conn: sqlite3.Connection, html_source: Path) -> None:
                 "dept": r.get("dept", ""),
                 "source_hash": _row_hash(r),
             }
-            for r in data["PARTS_HISTORY_DATA"]
+            for r in capital_only("PARTS_HISTORY_DATA")
         ],
     )
 
@@ -437,7 +447,7 @@ def _seed(conn: sqlite3.Connection, html_source: Path) -> None:
                 "last_reviewed": r.get("lastReviewed", ""),
                 "source_hash": _row_hash(r),
             }
-            for r in data["GAHAR_DATA"]
+            for r in capital_only("GAHAR_DATA")
         ],
     )
 
@@ -450,6 +460,20 @@ def initialize_database(db_path: Path | str = DB_PATH, html_source: Path | str =
     db_file = Path(db_path)
     db_file.parent.mkdir(parents=True, exist_ok=True)
     html_path = Path(html_source)
+    if not db_file.exists() and db_file.resolve() == Path(DB_PATH).resolve():
+        legacy = next((path for path in LEGACY_DB_PATHS if path != db_file and path.is_file()), None)
+        if legacy:
+            legacy_conn = sqlite3.connect(legacy)
+            target_conn = sqlite3.connect(db_file)
+            try:
+                legacy_conn.backup(target_conn)
+            except Exception:
+                target_conn.close()
+                db_file.unlink(missing_ok=True)
+                raise
+            finally:
+                legacy_conn.close()
+                target_conn.close()
     with get_connection(db_file) as conn:
         conn.executescript(SCHEMA_SQL)
         device_columns = {row["name"] for row in conn.execute("PRAGMA table_info(devices)")}
