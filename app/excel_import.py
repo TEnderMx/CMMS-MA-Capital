@@ -83,7 +83,7 @@ def _value(value: Any) -> str:
 def workbook_sheets(path: Path) -> list[str]:
     if load_workbook is None:
         raise ExcelImportError("Excel import requires openpyxl. Install the application dependencies first.")
-    workbook = load_workbook(path, read_only=True, read_only=False)
+    workbook = load_workbook(path, read_only=True)
     try:
         return list(workbook.sheetnames)
     finally:
@@ -196,9 +196,11 @@ def apply_import(
                 source_hash=excluded.source_hash, updated_at=excluded.updated_at""",
                 [*values, _device_hash(row), datetime.now().isoformat()],
             )
-        for branch, asset_id in set(
-            conn.execute("SELECT branch, asset_id FROM devices").fetchall()
-        ) - set(incoming):
+        existing_keys = {
+            (row["branch"], row["asset_id"])
+            for row in conn.execute("SELECT branch, asset_id FROM devices")
+        }
+        for branch, asset_id in existing_keys - set(incoming):
             conn.execute("DELETE FROM devices WHERE branch=? AND asset_id=?", (branch, asset_id))
         conn.commit()
     except Exception:

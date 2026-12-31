@@ -25,6 +25,20 @@ The desktop application can synchronize the `devices` inventory from an Excel wo
 
 The synchronization runs inside a SQLite transaction. If validation or the database operation fails, the transaction is rolled back and the existing database remains unchanged. A backup is created before the transaction begins.
 
+## Periodic preventive maintenance
+
+Open **PPM Schedule** and choose **Import PPM Plan** to load the `Full PPM Schedule` sheet from an `.xlsx` or `.xlsm` workbook. Select the target branch when prompted; the supplied plan has no branch column. The preview reports the plan year, device changes, scheduled visits, and skipped rows. Import merges devices by branch and asset code, preserves existing non-empty fields when the workbook has blanks, and never removes inventory or maintenance history. A database backup is made before the import.
+
+The import reads each device's code, English/Arabic name, floor, department, serial, manufacturer, model, supplier, warranty, calibration dates, risk, maintenance interval, scheduled months, and responsible team. Monthly assignments create one visit per device and month. The PPM tab filters visits by year, month, branch, status, and device. Completing a visit saves checklist results and findings to the maintenance history.
+
+The reusable checklist is an editable starting template, not a manufacturer procedure. Review and replace it with approved facility/device-specific checks before relying on it for clinical equipment. Changes apply to future PPM completions; prior results retain the item text and result that were recorded at that time.
+
+### Phone-based PPM with ngrok
+
+Install ngrok for Windows, configure its authtoken using ngrok's own setup instructions, and ensure `ngrok` is on `PATH`. In **PPM Schedule**, choose **Start Phone Access**, authorize with the app's admin password, and confirm the temporary HTTPS tunnel. Select a scheduled visit and choose **Show Selected Device QR**; scan the QR code from the phone. Sign in with the same admin password, complete every checklist item, then submit the visit. Choose **Stop Phone Access** when finished; closing the desktop app also stops the tunnel.
+
+The mobile service binds only to `127.0.0.1`, uses the admin password, limits repeated login attempts, and requires a per-session CSRF token for updates. The tunnel makes the sign-in page reachable from the internet while running, so only share the QR/URL with authorized staff and stop the tunnel after use. No checklist or device data is stored by ngrok configuration.
+
 ## Build a Windows executable
 
 Build on Windows from the repository root:
@@ -41,6 +55,7 @@ pyinstaller `
   --name "Capital Biomedical Toolkit" `
   --add-data "Capital_Group_Biomedical_Toolkit.html;." `
   --collect-all customtkinter `
+  --collect-all qrcode `
   main.py
 ```
 

@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS devices (
     status TEXT,
     criticality TEXT,
     crit_alarm TEXT,
+    warranty_end TEXT,
     last_pm TEXT,
     pm_freq TEXT,
     next_pm TEXT,
@@ -177,6 +178,40 @@ CREATE TABLE IF NOT EXISTS cost_reduction_log (
     action TEXT NOT NULL,
     est_saving REAL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS ppm_checklist_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    label TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS ppm_jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    branch TEXT NOT NULL,
+    asset_id TEXT NOT NULL,
+    plan_year INTEGER NOT NULL,
+    scheduled_month INTEGER NOT NULL,
+    risk_level TEXT,
+    interval_months INTEGER,
+    assigned_to TEXT,
+    status TEXT NOT NULL DEFAULT 'Scheduled',
+    findings TEXT,
+    completed_by TEXT,
+    completed_at TEXT,
+    event_id INTEGER,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(branch, asset_id, plan_year, scheduled_month)
+);
+CREATE TABLE IF NOT EXISTS ppm_checklist_results (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id INTEGER NOT NULL REFERENCES ppm_jobs(id),
+    item_id INTEGER NOT NULL REFERENCES ppm_checklist_items(id),
+    item_label TEXT NOT NULL,
+    result TEXT NOT NULL,
+    notes TEXT,
+    UNIQUE(job_id, item_id)
+);
 """
 
 
@@ -189,6 +224,7 @@ def _row_hash(row: dict[str, Any]) -> str:
 def get_connection(db_path: Path | str = DB_PATH) -> Iterator[sqlite3.Connection]:
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
     try:
         yield conn
         conn.commit()
@@ -416,4 +452,19 @@ def initialize_database(db_path: Path | str = DB_PATH, html_source: Path | str =
     html_path = Path(html_source)
     with get_connection(db_file) as conn:
         conn.executescript(SCHEMA_SQL)
+        device_columns = {row["name"] for row in conn.execute("PRAGMA table_info(devices)")}
+        if "warranty_end" not in device_columns:
+            conn.execute("ALTER TABLE devices ADD COLUMN warranty_end TEXT")
+        checklist_count = conn.execute("SELECT COUNT(*) FROM ppm_checklist_items").fetchone()[0]
+        if checklist_count == 0:
+            conn.executemany(
+                "INSERT INTO ppm_checklist_items(label, sort_order) VALUES(?, ?)",
+                [
+                    ("Inspect exterior, cables, plugs, and connectors per approved procedure", 1),
+                    ("Check normal operation and indicators per manufacturer guidance", 2),
+                    ("Check included accessories and power supply", 3),
+                    ("Review service and calibration labels and due dates", 4),
+                    ("Record findings and escalate failed or unsafe conditions per facility procedure", 5),
+                ],
+            )
         _seed(conn, html_path)

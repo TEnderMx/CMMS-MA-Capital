@@ -15,6 +15,7 @@ from app.gui.tabs import (
 )
 from app.gui.tabs.context import AppContext
 from app.gui.theme import COLORS, configure_theme
+from app.mobile_ppm import MobilePPMAccess
 from app.repositories import ToolkitRepository
 from app.services import ToolkitService
 
@@ -107,6 +108,7 @@ def launch_app() -> None:
     initialize_database(DB_PATH, HTML_SOURCE_PATH)
     conn_ctx = get_connection(DB_PATH)
     conn = conn_ctx.__enter__()
+    mobile_access = MobilePPMAccess(DB_PATH)
     repo = ToolkitRepository(conn)
     service = ToolkitService(repo)
     configure_theme()
@@ -136,10 +138,19 @@ def launch_app() -> None:
     tabview.pack(fill="both", expand=True, padx=18, pady=(0, 18))
     ctx = AppContext(root=root, repo=repo, service=service)
     for name, cls in TAB_NAMES:
-        tab = cls(tabview.add(name), ctx)
+        if cls is PPMTab:
+            tab = cls(
+                tabview.add(name),
+                ctx,
+                authorize=lambda: _authorize(root, conn),
+                mobile_access=mobile_access,
+            )
+        else:
+            tab = cls(tabview.add(name), ctx)
         ctx.tabs.append(tab)
 
     def on_close() -> None:
+        mobile_access.stop()
         try:
             conn_ctx.__exit__(None, None, None)
         except Exception as exc:
