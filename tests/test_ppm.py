@@ -1,0 +1,265 @@
+from __future__ import annotations
+
+import http.client
+import re
+import tempfile
+import unittest
+import urllib.parse
+from pathlib import Path
+from unittest.mock import patch
+
+from openpyxl import Workbook
+
+from app.admin_auth import set_admin_password
+from app.database import get_connection, initialize_database
+from app.mobile_ppm import MobilePPMAccess
+from app.ppm_import import apply_ppm_import, preview_ppm_import, read_ppm_plan
+
+
+def _make_plan(path: Path, second_month: str = "Jul") -> None:
+    workbook = Workbook()
+    dashboard = workbook.active
+    dashboard.title = "Dashboard"
+    dashboard["A1"] = "Biomedical 2030 PPM Plan"
+    sheet = workbook.create_sheet("Full PPM Schedule")
+    sheet.append(
+        [
+            "Device Name",
+            "Arabic Name",
+            "Floor",
+            "Department",
+            "Serial Number",
+            "Code",
+            "Manufacturer",
+            "Model",
+            "Supplier",
+            "Warranty End",
+            "Last Calibration",
+            "Next Calibration",
+            "Risk Level",
+            "PPM (Months)",
+            "Scheduled Months",
+            "Responsible",
+        ]
+    )
+    sheet.append(
+        [
+            "Monitor",
+            "شاشة",
+            "2",
+            "ICU",
+            "SER-100",
+            "CA-ICU-MON-001",
+            "Maker",
+            "M-1",
+            "Vendor",
+            "2031-01-01",
+            "2029-01-01",
+            "2029-07-01",
+            "High",
+            6,
+            f"Jan, {second_month}",
+            "Biomedical",
+        ]
+    )
+    workbook.save(path)
+
+
+class PPMImportTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.db = self.root / "toolkit.db"
+        html = self.root / "empty.html"
+        html.write_text("", encoding="utf-8")
+        initialize_database(self.db, html)
+        self.workbook = self.root / "plan.xlsx"
+        _make_plan(self.workbook)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_import_merges_inventory_and_is_idempotent(self) -> None:
+        with get_connection(self.db) as conn:
+            first_preview = preview_ppm_import(conn, self.workbook, "Capital")
+            self.assertEqual((first_preview.devices_added, first_preview.jobs_added), (1, 2))
+            first = apply_ppm_import(conn, self.workbook, "Capital", backup_dir=self.root / "backups")
+            self.assertEqual(first.year, 2030)
+            self.assertTrue(first.backup_path and first.backup_path.exists())
+            checklists = {
+                item["id"]: ("Pass", "")
+                for item in conn.execute("SELECT id FROM ppm_checklist_items")
+            }
+            job_id = conn.execute("SELECT id FROM ppm_jobs ORDER BY scheduled_month LIMIT 1").fetchone()[0]
+            repo_results = {int(item_id): result for item_id, result in checklists.items()}
+            from app.repositories import ToolkitRepository
+
+            ToolkitRepository(conn).complete_ppm_job(job_id, repo_results, completed_by="Technician")
+            conn.execute(
+                "UPDATE devices SET dept='Updated locally' WHERE branch='Capital' AND asset_id='CA-ICU-MON-001'"
+            )
+            conn.commit()
+
+            second_preview = preview_ppm_import(conn, self.workbook, "Capital")
+            self.assertEqual((second_preview.devices_added, second_preview.jobs_added), (0, 0))
+            second = apply_ppm_import(conn, self.workbook, "Capital")
+            self.assertEqual(second.jobs_existing, 2)
+            device = conn.execute(
+                "SELECT dept, warranty_end, pm_freq, criticality FROM devices WHERE asset_id='CA-ICU-MON-001'"
+            ).fetchone()
+            self.assertEqual(device["dept"], "ICU")
+            self.assertEqual(device["warranty_end"], "2031-01-01")
+            self.assertEqual(device["pm_freq"], "6")
+            self.assertEqual(device["criticality"], "High")
+            statuses = [
+                row["status"]
+                for row in conn.execute("SELECT status FROM ppm_jobs ORDER BY scheduled_month")
+            ]
+            self.assertEqual(statuses, ["Completed", "Scheduled"])
+            event = conn.execute(
+                "SELECT event_type, tech, notes FROM events WHERE event_type='Preventive Maintenance'"
+            ).fetchone()
+            self.assertEqual(event["tech"], "Technician")
+            self.assertIn("Checklist:", event["notes"])
+
+    def test_rejects_unknown_month_and_invalid_branch(self) -> None:
+        _make_plan(self.workbook, "NotAMonth")
+        with self.assertRaises(ValueError):
+            read_ppm_plan(self.workbook)
+        with get_connection(self.db) as conn:
+            with self.assertRaises(ValueError):
+                preview_ppm_import(conn, self.workbook, "Unknown")
+
+    def test_reads_all_workbook_devices_and_counts_unmatched_row(self) -> None:
+        attached = Path(
+            r"C:\Users\mosta\.copilot\attachments\7f0d4860-99ac-4a68-a1bd-dabd551c4073\Biomedical PPM Plan.xlsx"
+        )
+        if not attached.exists():
+            self.skipTest("The user-provided PPM workbook is not available in this environment.")
+        plan = read_ppm_plan(attached)
+        self.assertEqual(plan.year, 2027)
+        self.assertEqual(len(plan.devices), 507)
+        self.assertEqual(plan.skipped, 1)
+        self.assertEqual(plan.devices[0]["scheduled_months"], [2, 5, 8, 11])
+        self.assertTrue(any("skipped" in warning and "missing asset code" in warning for warning in plan.warnings))
+        self.assertTrue(any("CA-OP-GB-001" in warning for warning in plan.warnings))
+        self.assertTrue(any("calendar totals do not match" in warning for warning in plan.warnings))
+
+
+class MobilePPMTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.db = self.root / "toolkit.db"
+        html = self.root / "empty.html"
+        html.write_text("", encoding="utf-8")
+        initialize_database(self.db, html)
+        self.workbook = self.root / "plan.xlsx"
+        _make_plan(self.workbook)
+        with get_connection(self.db) as conn:
+            set_admin_password(conn, "correct horse battery")
+            conn.commit()
+            apply_ppm_import(conn, self.workbook, "Capital")
+        self.access = MobilePPMAccess(self.db)
+        base = self.access.start_local()
+        self.host = base.removeprefix("http://127.0.0.1:")
+        self.connection = http.client.HTTPConnection("127.0.0.1", int(self.host))
+
+    def tearDown(self) -> None:
+        self.connection.close()
+        self.access.stop()
+        self.tmp.cleanup()
+
+    def _request(self, method: str, path: str, body: str | None = None, headers: dict | None = None):
+        self.connection.request(method, path, body=body, headers=headers or {})
+        response = self.connection.getresponse()
+        data = response.read().decode("utf-8")
+        return response, data
+
+    def test_login_and_phone_checklist_completion(self) -> None:
+        response, _ = self._request("GET", "/")
+        self.assertEqual(response.status, 303)
+        self.assertTrue(response.getheader("Location", "").startswith("/login"))
+
+        response, login_page = self._request("GET", "/login")
+        self.assertEqual(response.status, 200)
+        nonce_cookie = response.getheader("Set-Cookie").split(";", 1)[0]
+        nonce = re.search(r'name="nonce" value="([a-f0-9]+)"', login_page).group(1)
+        form = urllib.parse.urlencode(
+            {"nonce": nonce, "next": "/", "password": "correct horse battery"}
+        )
+        response, _ = self._request(
+            "POST",
+            "/login",
+            form,
+            {
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Cookie": nonce_cookie,
+            },
+        )
+        self.assertEqual(response.status, 303)
+        session_cookie = response.getheader("Set-Cookie").split(";", 1)[0]
+        token = session_cookie.split("=", 1)[1]
+        with self.access.server.state_lock:
+            csrf = self.access.server.sessions[token][1]
+
+        response, device_page = self._request(
+            "GET",
+            "/device?branch=Capital&asset_id=CA-ICU-MON-001",
+            headers={"Cookie": session_cookie},
+        )
+        self.assertEqual(response.status, 200)
+        self.assertIn("January 2030", device_page)
+        job_id = int(re.search(r"/job\?id=(\d+)", device_page).group(1))
+
+        response, checklist = self._request(
+            "GET", f"/job?id={job_id}", headers={"Cookie": session_cookie}
+        )
+        self.assertEqual(response.status, 200)
+        self.assertIn("Save completed PPM", checklist)
+        items = re.findall(r"name=['\"]result_(\d+)['\"]", checklist)
+        self.assertEqual(len(items), 5)
+        fields = {"csrf": csrf, "completed_by": "Phone technician", "findings": "No issue"}
+        fields.update({f"result_{item_id}": "Pass" for item_id in items})
+        fields.update({f"notes_{item_id}": "" for item_id in items})
+        invalid_csrf = dict(fields, csrf="not-the-session-token")
+        response, _ = self._request(
+            "POST",
+            f"/job?id={job_id}",
+            urllib.parse.urlencode(invalid_csrf),
+            {
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Cookie": session_cookie,
+            },
+        )
+        self.assertEqual(response.status, 403)
+        response, _ = self._request(
+            "POST",
+            f"/job?id={job_id}",
+            urllib.parse.urlencode(fields),
+            {
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Cookie": session_cookie,
+            },
+        )
+        self.assertEqual(response.status, 303)
+        with get_connection(self.db) as conn:
+            job = conn.execute("SELECT status, completed_by FROM ppm_jobs WHERE id=?", (job_id,)).fetchone()
+            self.assertEqual((job["status"], job["completed_by"]), ("Completed", "Phone technician"))
+            event_count = conn.execute(
+                "SELECT COUNT(*) FROM events WHERE event_type='Preventive Maintenance'"
+            ).fetchone()[0]
+            self.assertEqual(event_count, 1)
+
+    def test_ngrok_launch_error_stops_local_server(self) -> None:
+        with (
+            patch("app.mobile_ppm.shutil.which", return_value="ngrok"),
+            patch("app.mobile_ppm.subprocess.Popen", side_effect=OSError("launch failed")),
+        ):
+            with self.assertRaises(OSError):
+                self.access.start_ngrok()
+        self.assertFalse(self.access.running)
+
+
+if __name__ == "__main__":
+    unittest.main()

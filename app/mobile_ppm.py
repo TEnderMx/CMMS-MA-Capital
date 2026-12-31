@@ -1,0 +1,444 @@
+from __future__ import annotations
+
+import html
+import http.cookies
+import json
+import sqlite3
+import shutil
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from app.admin_auth import verify_admin_password
+from app.database import get_connection
+from app.repositories import ToolkitRepository
+
+SESSION_SECONDS = 12 * 60 * 60
+MAX_BODY_BYTES = 32_768
+
+
+def _escape(value: object) -> str:
+    return html.escape(str(value or ""), quote=True)
+
+
+def _page(title: str, body: str) -> bytes:
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{_escape(title)}</title>
+<style>
+body{{font:16px system-ui,sans-serif;max-width:760px;margin:0 auto;padding:20px;background:#f4f7fb;color:#172334}}
+main{{background:#fff;border:1px solid #dce4ee;border-radius:12px;padding:20px}}
+h1{{font-size:1.45rem}}h2{{font-size:1.1rem;margin-bottom:.3rem}}
+.muted{{color:#536273}}.card{{border:1px solid #dce4ee;border-radius:8px;padding:12px;margin:12px 0}}
+label{{display:block;margin:10px 0 4px}}input,select,textarea,button{{font:inherit;width:100%;padding:10px;border:1px solid #b7c5d6;border-radius:6px;box-sizing:border-box}}
+textarea{{min-height:76px}}button{{background:#146c94;color:#fff;border:0;font-weight:600;margin-top:14px}}
+a{{color:#075985}}.status{{font-weight:600}}.check{{margin:8px 0}}
+</style></head><body><main>{body}</main></body></html>""".encode("utf-8")
+
+
+class _PPMServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, address: tuple[str, int], db_path: Path):
+        super().__init__(address, _PPMHandler)
+        self.db_path = db_path
+        self.sessions: dict[str, tuple[float, str]] = {}
+        self.login_attempts: dict[str, list[float]] = {}
+        self.state_lock = threading.Lock()
+
+
+class _PPMHandler(BaseHTTPRequestHandler):
+    server: _PPMServer
+
+    def log_message(self, _format: str, *_args: object) -> None:
+        return
+
+    def _headers(self, status: int, content_type: str = "text/html; charset=utf-8") -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+        )
+
+    def _respond(self, status: int, content: bytes, headers: dict[str, str] | None = None) -> None:
+        self._headers(status)
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+    def _redirect(self, location: str, cookie: str | None = None) -> None:
+        self.send_response(303)
+        self.send_header("Location", location)
+        self.send_header("Cache-Control", "no-store")
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def _cookie_value(self, name: str) -> str:
+        cookie = http.cookies.SimpleCookie()
+        try:
+            cookie.load(self.headers.get("Cookie", ""))
+            return cookie[name].value if name in cookie else ""
+        except http.cookies.CookieError:
+            return ""
+
+    def _session(self) -> tuple[str, str] | None:
+        token = self._cookie_value("ppm_session")
+        if not token:
+            return None
+        with self.server.state_lock:
+            session = self.server.sessions.get(token)
+            if session and time.time() - session[0] <= SESSION_SECONDS:
+                return token, session[1]
+            self.server.sessions.pop(token, None)
+        return None
+
+    def _form(self) -> dict[str, list[str]]:
+        size = int(self.headers.get("Content-Length", "0"))
+        if size < 0 or size > MAX_BODY_BYTES:
+            raise ValueError("The submitted form is too large.")
+        data = self.rfile.read(size).decode("utf-8")
+        return urllib.parse.parse_qs(data, keep_blank_values=True, max_num_fields=256)
+
+    @staticmethod
+    def _one(form: dict[str, list[str]], key: str) -> str:
+        values = form.get(key, [])
+        return values[0] if values else ""
+
+    def _login_page(self, message: str = "", next_path: str = "/") -> None:
+        nonce = uuid.uuid4().hex
+        body = (
+            "<h1>Biomedical PPM</h1><p class='muted'>Sign in with the admin password configured in the desktop app.</p>"
+            + (f"<p role='alert'>{_escape(message)}</p>" if message else "")
+            + '<form method="post" action="/login">'
+            + f'<input type="hidden" name="nonce" value="{nonce}">'
+            + f'<input type="hidden" name="next" value="{_escape(next_path)}">'
+            + '<label for="password">Admin password</label>'
+            + '<input id="password" name="password" type="password" autocomplete="current-password" required>'
+            + '<button type="submit">Sign in</button></form>'
+        )
+        headers = {"Set-Cookie": f"ppm_login_nonce={nonce}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=600"}
+        self._respond(200, _page("PPM sign in", body), headers)
+
+    def _job_rows(self, branch: str, asset_id: str) -> list:
+        with get_connection(self.server.db_path) as conn:
+            return ToolkitRepository(conn).list_ppm_jobs(branch=branch, search=asset_id)
+
+    def _device_page(self, query: dict[str, list[str]]) -> None:
+        branch = self._one(query, "branch")
+        asset_id = self._one(query, "asset_id")
+        if not branch or not asset_id:
+            self._respond(400, _page("Device required", "<h1>Invalid device link</h1>"))
+            return
+        with get_connection(self.server.db_path) as conn:
+            jobs = conn.execute(
+                """SELECT j.*, d.device, d.dept, d.floor, d.serial
+                FROM ppm_jobs j LEFT JOIN devices d ON d.branch=j.branch AND d.asset_id=j.asset_id
+                WHERE j.branch=? AND j.asset_id=? ORDER BY j.plan_year, j.scheduled_month""",
+                (branch, asset_id),
+            ).fetchall()
+        if not jobs:
+            self._respond(404, _page("PPM schedule not found", "<h1>No scheduled PPM visits found for this device.</h1>"))
+            return
+        first = jobs[0]
+        body = (
+            f"<h1>{_escape(first['device'] or 'Device')}</h1>"
+            f"<p class='muted'>{_escape(first['branch'])} · {_escape(first['dept'])} · "
+            f"Asset {_escape(first['asset_id'])}</p>"
+            "<h2>Scheduled PPM visits</h2>"
+        )
+        for job in jobs:
+            month_name = time.strftime("%B", time.strptime(str(job["scheduled_month"]), "%m"))
+            status = "Completed" if job["status"] == "Completed" else "Scheduled"
+            body += (
+                f"<div class='card'><strong>{_escape(month_name)} {_escape(job['plan_year'])}</strong>"
+                f"<p class='status'>{status}</p>"
+                + (
+                    f"<a href='/job?id={int(job['id'])}'>Open checklist</a>"
+                    if job["status"] != "Completed"
+                    else f"<span class='muted'>Completed {_escape(job['completed_at'])}</span>"
+                )
+                + "</div>"
+            )
+        self._respond(200, _page("Device PPM schedule", body))
+
+    def _job_page(self, job_id: int, csrf: str, error: str = "") -> None:
+        with get_connection(self.server.db_path) as conn:
+            repo = ToolkitRepository(conn)
+            job = repo.get_ppm_job(job_id)
+            items = repo.list_ppm_checklist_items()
+            results = {
+                int(row["item_id"]): row
+                for row in conn.execute(
+                    "SELECT * FROM ppm_checklist_results WHERE job_id=?", (job_id,)
+                )
+            }
+        if job is None:
+            self._respond(404, _page("PPM visit not found", "<h1>PPM visit not found.</h1>"))
+            return
+        if job["status"] == "Completed":
+            self._respond(
+                200,
+                _page(
+                    "PPM visit complete",
+                    f"<h1>PPM completed</h1><p>{_escape(job['device'])} · {_escape(job['asset_id'])}</p>"
+                    f"<p>Completed by {_escape(job['completed_by'])} on {_escape(job['completed_at'])}.</p>"
+                    f"<p>{_escape(job['findings'])}</p>",
+                ),
+            )
+            return
+        month_name = time.strftime("%B", time.strptime(str(job["scheduled_month"]), "%m"))
+        body = (
+            f"<h1>{_escape(job['device'] or 'Device')} PPM</h1>"
+            f"<p class='muted'>{_escape(job['branch'])} · Asset {_escape(job['asset_id'])} · "
+            f"{_escape(job['dept'])} · {month_name} {job['plan_year']}</p>"
+            + (f"<p role='alert'>{_escape(error)}</p>" if error else "")
+            + f'<form method="post" action="/job?id={job_id}">'
+            + f'<input type="hidden" name="csrf" value="{_escape(csrf)}">'
+        )
+        for item in items:
+            old = results.get(int(item["id"]))
+            selected = old["result"] if old else "Pass"
+            body += (
+                f"<div class='card'><label for='r{item['id']}'>{_escape(item['label'])}</label>"
+                f"<select id='r{item['id']}' name='result_{item['id']}'>"
+                + "".join(
+                    f"<option value='{value}'{' selected' if value == selected else ''}>{value}</option>"
+                    for value in ("Pass", "Needs attention", "Not applicable")
+                )
+                + f"</select><label for='n{item['id']}'>Item notes</label>"
+                f"<textarea id='n{item['id']}' name='notes_{item['id']}'>{_escape(old['notes'] if old else '')}</textarea></div>"
+            )
+        body += (
+            '<label for="completed_by">Completed by</label><input id="completed_by" name="completed_by" required>'
+            '<label for="findings">Findings / follow-up</label><textarea id="findings" name="findings"></textarea>'
+            '<button type="submit">Save completed PPM</button></form>'
+        )
+        self._respond(200, _page("Complete PPM checklist", body))
+
+    def do_GET(self) -> None:
+        parsed = urllib.parse.urlsplit(self.path)
+        query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+        if parsed.path == "/health":
+            self._respond(200, b"ok", {"Content-Type": "text/plain; charset=utf-8"})
+            return
+        if parsed.path == "/login":
+            self._login_page(next_path=self._one(query, "next") or "/")
+            return
+        session = self._session()
+        if session is None:
+            next_path = urllib.parse.quote(self.path, safe="/?=&")
+            self._redirect(f"/login?next={next_path}")
+            return
+        if parsed.path == "/device":
+            self._device_page(query)
+        elif parsed.path == "/job":
+            try:
+                self._job_page(int(self._one(query, "id")), session[1])
+            except (TypeError, ValueError):
+                self._respond(400, _page("Invalid visit", "<h1>Invalid PPM visit.</h1>"))
+        elif parsed.path == "/":
+            self._respond(
+                200,
+                _page(
+                    "Biomedical PPM",
+                    "<h1>Biomedical PPM</h1><p>Scan a device QR code to open its scheduled visits.</p>"
+                    '<form method="post" action="/logout"><input type="hidden" name="csrf" '
+                    f'value="{_escape(session[1])}"><button type="submit">Sign out</button></form>',
+                ),
+            )
+        else:
+            self._respond(404, _page("Not found", "<h1>Page not found.</h1>"))
+
+    def do_POST(self) -> None:
+        parsed = urllib.parse.urlsplit(self.path)
+        try:
+            form = self._form()
+        except (ValueError, UnicodeDecodeError):
+            self._respond(400, _page("Invalid form", "<h1>Invalid form submission.</h1>"))
+            return
+        if parsed.path == "/login":
+            nonce = self._cookie_value("ppm_login_nonce")
+            if not nonce or self._one(form, "nonce") != nonce:
+                self._login_page("Sign-in form expired. Please try again.", self._one(form, "next") or "/")
+                return
+            address = self.client_address[0]
+            now = time.time()
+            with self.server.state_lock:
+                attempts = [stamp for stamp in self.server.login_attempts.get(address, []) if now - stamp < 300]
+                if len(attempts) >= 5:
+                    self.server.login_attempts[address] = attempts
+                    self._login_page("Too many attempts. Wait five minutes and try again.")
+                    return
+                attempts.append(now)
+                self.server.login_attempts[address] = attempts
+            password = self._one(form, "password")
+            with get_connection(self.server.db_path) as conn:
+                authenticated = verify_admin_password(conn, password)
+            if not authenticated:
+                self._login_page("Incorrect password.")
+                return
+            token = uuid.uuid4().hex + uuid.uuid4().hex
+            csrf = uuid.uuid4().hex
+            with self.server.state_lock:
+                self.server.sessions[token] = (now, csrf)
+                self.server.login_attempts.pop(address, None)
+            next_path = self._one(form, "next")
+            if not next_path.startswith("/") or next_path.startswith("//"):
+                next_path = "/"
+            self._redirect(
+                next_path,
+                f"ppm_session={token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age={SESSION_SECONDS}",
+            )
+            return
+
+        session = self._session()
+        if session is None:
+            self._redirect("/login")
+            return
+        if self._one(form, "csrf") != session[1]:
+            self._respond(403, _page("Expired form", "<h1>Form expired. Reopen the PPM visit and try again.</h1>"))
+            return
+        if parsed.path == "/logout":
+            with self.server.state_lock:
+                self.server.sessions.pop(session[0], None)
+            self._redirect(
+                "/login",
+                "ppm_session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0",
+            )
+            return
+        if parsed.path != "/job":
+            self._respond(404, _page("Not found", "<h1>Page not found.</h1>"))
+            return
+        try:
+            job_id = int(urllib.parse.parse_qs(parsed.query).get("id", [""])[0])
+            with get_connection(self.server.db_path) as conn:
+                repo = ToolkitRepository(conn)
+                job = repo.get_ppm_job(job_id)
+                if job is None:
+                    self._respond(404, _page("PPM visit not found", "<h1>PPM visit not found.</h1>"))
+                    return
+                items = repo.list_ppm_checklist_items()
+                results = {
+                    int(item["id"]): (
+                        self._one(form, f"result_{item['id']}"),
+                        self._one(form, f"notes_{item['id']}"),
+                    )
+                    for item in items
+                }
+                completed_by = self._one(form, "completed_by").strip()
+                if not completed_by:
+                    raise ValueError("Enter the name of the person completing this PPM.")
+                repo.complete_ppm_job(
+                    job_id,
+                    results,
+                    findings=self._one(form, "findings"),
+                    completed_by=completed_by,
+                )
+            self._redirect(f"/job?id={job_id}")
+        except (ValueError, sqlite3.Error) as exc:
+            try:
+                job_id
+            except UnboundLocalError:
+                self._respond(400, _page("Invalid visit", "<h1>Invalid PPM visit.</h1>"))
+            else:
+                self._job_page(job_id, session[1], str(exc))
+
+
+class MobilePPMAccess:
+    def __init__(self, db_path: Path):
+        self.db_path = db_path
+        self.server: _PPMServer | None = None
+        self.server_thread: threading.Thread | None = None
+        self.ngrok: subprocess.Popen | None = None
+        self.public_url: str | None = None
+
+    @property
+    def running(self) -> bool:
+        return self.server is not None
+
+    def _start_local(self) -> None:
+        self.server = _PPMServer(("127.0.0.1", 0), self.db_path)
+        self.server_thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.server_thread.start()
+
+    def start_local(self) -> str:
+        if self.server is None:
+            self._start_local()
+        assert self.server is not None
+        return f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def start_ngrok(self, timeout: float = 20.0) -> str:
+        executable = shutil.which("ngrok")
+        if not executable:
+            raise RuntimeError("ngrok is not installed or not on PATH. Install ngrok and configure its authtoken first.")
+        self.start_local()
+        server = self.server
+        assert server is not None
+        port = server.server_address[1]
+        try:
+            self.ngrok = subprocess.Popen(
+                [executable, "http", f"127.0.0.1:{port}"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            self.stop()
+            raise
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self.ngrok.poll() is not None:
+                self.stop()
+                raise RuntimeError("ngrok exited before establishing a tunnel. Check its installation and authtoken.")
+            try:
+                with urllib.request.urlopen("http://127.0.0.1:4040/api/tunnels", timeout=1) as response:
+                    tunnels = json.loads(response.read().decode("utf-8")).get("tunnels", [])
+                public_url = next(
+                    (tunnel["public_url"] for tunnel in tunnels if tunnel.get("public_url", "").startswith("https://")),
+                    None,
+                )
+                if public_url:
+                    self.public_url = public_url.rstrip("/")
+                    return self.public_url
+            except (OSError, urllib.error.URLError, json.JSONDecodeError):
+                time.sleep(0.25)
+        self.stop()
+        raise RuntimeError("Could not obtain an HTTPS URL from ngrok within 20 seconds.")
+
+    def device_url(self, branch: str, asset_id: str) -> str:
+        if not self.public_url:
+            raise RuntimeError("Start the ngrok tunnel before generating a phone QR code.")
+        query = urllib.parse.urlencode({"branch": branch, "asset_id": asset_id})
+        return f"{self.public_url}/device?{query}"
+
+    def stop(self) -> None:
+        process, self.ngrok = self.ngrok, None
+        if process is not None and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=3)
+        server, self.server = self.server, None
+        self.public_url = None
+        if server is not None:
+            server.shutdown()
+            server.server_close()
+        thread, self.server_thread = self.server_thread, None
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=2)

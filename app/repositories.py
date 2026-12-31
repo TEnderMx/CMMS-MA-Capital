@@ -253,6 +253,147 @@ class ToolkitRepository:
     def list_cost_reduction_log(self) -> list[sqlite3.Row]:
         return self.conn.execute("SELECT * FROM cost_reduction_log ORDER BY log_date DESC, id DESC").fetchall()
 
+    def list_ppm_jobs(
+        self,
+        branch: str = "",
+        year: int | None = None,
+        month: int | None = None,
+        status: str = "",
+        search: str = "",
+    ) -> list[sqlite3.Row]:
+        sql = """
+            SELECT j.*, d.device, d.dept, d.floor, d.serial, d.criticality
+            FROM ppm_jobs j
+            LEFT JOIN devices d ON d.branch=j.branch AND d.asset_id=j.asset_id
+            WHERE 1=1
+        """
+        params: list[Any] = []
+        if branch:
+            sql += " AND j.branch=?"
+            params.append(branch)
+        if year is not None:
+            sql += " AND j.plan_year=?"
+            params.append(year)
+        if month is not None:
+            sql += " AND j.scheduled_month=?"
+            params.append(month)
+        if status:
+            sql += " AND j.status=?"
+            params.append(status)
+        if search:
+            sql += """ AND lower(j.asset_id||' '||coalesce(d.device,'')||' '||
+                coalesce(d.dept,'')||' '||coalesce(j.assigned_to,'')) LIKE ?"""
+            params.append(f"%{search.lower()}%")
+        sql += " ORDER BY j.plan_year, j.scheduled_month, j.branch, d.dept, d.device, j.asset_id"
+        return self.conn.execute(sql, params).fetchall()
+
+    def get_ppm_job(self, job_id: int) -> sqlite3.Row | None:
+        return self.conn.execute(
+            """SELECT j.*, d.device, d.dept, d.floor, d.serial, d.criticality
+            FROM ppm_jobs j
+            LEFT JOIN devices d ON d.branch=j.branch AND d.asset_id=j.asset_id
+            WHERE j.id=?""",
+            (job_id,),
+        ).fetchone()
+
+    def list_ppm_checklist_items(self, active_only: bool = True) -> list[sqlite3.Row]:
+        where = "WHERE active=1" if active_only else ""
+        return self.conn.execute(
+            f"SELECT * FROM ppm_checklist_items {where} ORDER BY sort_order, id"
+        ).fetchall()
+
+    def add_ppm_checklist_item(self, label: str) -> int:
+        if not label.strip():
+            raise ValueError("Checklist item is required.")
+        order = self.conn.execute(
+            "SELECT COALESCE(MAX(sort_order), 0) + 1 FROM ppm_checklist_items"
+        ).fetchone()[0]
+        cursor = self.conn.execute(
+            "INSERT INTO ppm_checklist_items(label, sort_order) VALUES(?, ?)",
+            (label.strip(), order),
+        )
+        return int(cursor.lastrowid)
+
+    def update_ppm_checklist_item(self, item_id: int, label: str) -> None:
+        if not label.strip():
+            raise ValueError("Checklist item is required.")
+        self.conn.execute(
+            "UPDATE ppm_checklist_items SET label=? WHERE id=?",
+            (label.strip(), item_id),
+        )
+
+    def deactivate_ppm_checklist_item(self, item_id: int) -> None:
+        self.conn.execute("UPDATE ppm_checklist_items SET active=0 WHERE id=?", (item_id,))
+
+    def complete_ppm_job(
+        self,
+        job_id: int,
+        results: dict[int, tuple[str, str]],
+        findings: str = "",
+        completed_by: str = "",
+    ) -> None:
+        allowed = {"Pass", "Needs attention", "Not applicable"}
+        with self.conn:
+            job = self.get_ppm_job(job_id)
+            if job is None:
+                raise ValueError("PPM visit was not found.")
+            if job["status"] == "Completed":
+                raise ValueError("This PPM visit is already completed.")
+            items = self.list_ppm_checklist_items()
+            expected = {int(item["id"]) for item in items}
+            if set(results) != expected:
+                raise ValueError("Complete every current checklist item before submitting.")
+            for item_id, (result, _notes) in results.items():
+                if result not in allowed:
+                    raise ValueError("Select a valid result for each checklist item.")
+
+            completed_date = date.today().isoformat()
+            checklist_notes = []
+            for item in items:
+                result, notes = results[int(item["id"])]
+                text = f"{item['label']}: {result}"
+                if notes.strip():
+                    text += f" ({notes.strip()})"
+                checklist_notes.append(text)
+                self.conn.execute(
+                    """INSERT INTO ppm_checklist_results(job_id, item_id, item_label, result, notes)
+                    VALUES(?,?,?,?,?)""",
+                    (job_id, item["id"], item["label"], result, notes.strip()),
+                )
+            event_notes = f"Checklist: {'; '.join(checklist_notes)}"
+            if findings.strip():
+                event_notes += f"\nFindings: {findings.strip()}"
+            event_cursor = self.conn.execute(
+                """INSERT INTO events(
+                    branch, asset_id, event_date, event_type, dept, device, issue,
+                    tech, status, notes, resolved_date
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    job["branch"],
+                    job["asset_id"],
+                    completed_date,
+                    "Preventive Maintenance",
+                    job["dept"] or "",
+                    job["device"] or "",
+                    f"Scheduled PPM - {job['plan_year']}-{int(job['scheduled_month']):02d}",
+                    completed_by.strip() or job["assigned_to"] or "",
+                    "Resolved",
+                    event_notes,
+                    completed_date,
+                ),
+            )
+            self.conn.execute(
+                """UPDATE ppm_jobs SET status='Completed', findings=?, completed_by=?,
+                completed_at=?, event_id=?, updated_at=CURRENT_TIMESTAMP WHERE id=?""",
+                (
+                    findings.strip(),
+                    completed_by.strip(),
+                    completed_date,
+                    event_cursor.lastrowid,
+                    job_id,
+                ),
+            )
+
     def add_cost_reduction(self, payload: dict[str, Any]) -> None:
         self.conn.execute(
             "INSERT INTO cost_reduction_log(log_date, branch, action, est_saving) VALUES(?,?,?,?)",
