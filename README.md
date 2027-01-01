@@ -53,9 +53,7 @@ The live database is stored in `%LOCALAPPDATA%\CapitalGroupBiomedicalToolkit\bio
 
 Use the **Check for updates** action in the app. When a newer stable GitHub release is available, confirm the update; the app closes, the companion updater downloads the release package, verifies its SHA-256 checksum, installs the files, and restarts the app. The database remains in the user's application-data folder and is not replaced by app updates. The updater requires an internet connection and permission to write to the folder where the app was installed.
 
-Windows releases are produced by `.github/workflows/windows-release.yml` when a `vMAJOR.MINOR.PATCH` tag is pushed. The release includes `Capital.Biomedical.Toolkit.zip` and its `.sha256` checksum. This updater uses public GitHub Releases, so the repository source and release assets are publicly accessible. Extract the complete folder before launching; do not move only the executable.
-
-Developers can still run `update.bat` with no arguments from a clean Git checkout; that path fast-forward pulls `tendermx-preventive-maintenance`, installs build dependencies, rebuilds the executable, and launches it. The checkout updater stops if there are uncommitted changes.
+Windows releases are produced by `.github/workflows/windows-release.yml` when a `vMAJOR.MINOR.PATCH` tag is pushed. The release includes `Biomedical Suite.zip` and its `.sha256` checksum. This updater uses public GitHub Releases, so the repository source and release assets are publicly accessible. Extract the complete folder before launching; do not move only the executable.
 
 ### Trello work logs
 
@@ -70,12 +68,12 @@ py -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements-build.txt
 
-pyinstaller `
+python -m PyInstaller `
   --noconfirm `
   --clean `
   --windowed `
-  --name "Capital Biomedical Toolkit" `
-  --add-data "Capital_Group_Biomedical_Toolkit.html;." `
+  --name "Biomedical Suite" `
+  --icon "app\biomedical_suite.ico" `
   --collect-all customtkinter `
   --collect-all qrcode `
   main.py
@@ -84,10 +82,12 @@ pyinstaller `
 The executable is created at:
 
 ```text
-dist\Capital Biomedical Toolkit\Capital Biomedical Toolkit.exe
+dist\Biomedical Suite\Biomedical Suite.exe
 ```
 
-Distribute the complete folder under `dist`, not only the executable. User data is stored in the per-user application-data folder described above, independently of the executable folder.
+Run the executable from `dist`, or extract the complete release ZIP and launch it there. Do not run the temporary executable under `build`; PyInstaller's build folder is an intermediate staging area and is not the distributable package.
+
+For an updateable release, push a `vMAJOR.MINOR.PATCH` tag to the configured GitHub repository. The Windows release workflow builds the app, includes `update.ps1`, creates the ZIP and SHA-256 checksum, and publishes both as release assets. The app checks for newer stable releases and installs the verified package after confirmation. Distribute the complete folder or release ZIP, not only the executable. User data is stored separately in the per-user application-data folder.
 
 ## Existing application
 

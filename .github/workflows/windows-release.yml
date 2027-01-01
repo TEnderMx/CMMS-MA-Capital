@@ -37,8 +37,8 @@ jobs:
       - name: Build Windows application
         run: >-
           python -m PyInstaller --noconfirm --clean --windowed
-          --name "Capital Biomedical Toolkit"
-          --add-data "Capital_Group_Biomedical_Toolkit.html;."
+          --name "Biomedical Suite"
+          --icon "app\biomedical_suite.ico"
           --collect-all customtkinter
           --collect-all qrcode
           main.py
@@ -46,14 +46,14 @@ jobs:
       - name: Add updater and package release
         shell: pwsh
         run: |
-          $output = "dist\Capital Biomedical Toolkit"
-          Copy-Item update.bat, update.ps1 $output
+          $output = "dist\Biomedical Suite"
+          Copy-Item update.ps1 "$output\update.ps1"
           Compress-Archive -Path "$output\*" `
-            -DestinationPath "dist\Capital.Biomedical.Toolkit.zip" `
+            -DestinationPath "dist\Biomedical Suite.zip" `
             -CompressionLevel Optimal
-          $hash = (Get-FileHash "dist\Capital.Biomedical.Toolkit.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  Capital.Biomedical.Toolkit.zip" |
-            Set-Content "dist\Capital.Biomedical.Toolkit.zip.sha256" -Encoding ascii
+          $hash = (Get-FileHash "dist\Biomedical Suite.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  Biomedical Suite.zip" |
+            Set-Content "dist\Biomedical Suite.zip.sha256" -Encoding ascii
 
       - name: Publish GitHub release
         env:
@@ -61,8 +61,8 @@ jobs:
         shell: pwsh
         run: |
           gh release create "${{ github.ref_name }}" `
-            "dist\Capital.Biomedical.Toolkit.zip" `
-            "dist\Capital.Biomedical.Toolkit.zip.sha256" `
+            "dist\Biomedical Suite.zip" `
+            "dist\Biomedical Suite.zip.sha256" `
             --repo "${{ github.repository }}" `
             --title "${{ github.ref_name }}" `
             --generate-notes

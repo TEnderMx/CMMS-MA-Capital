@@ -25,6 +25,6 @@ if getattr(sys, "frozen", False):
 else:
     LEGACY_DB_PATHS = (PROJECT_DIR / "biomedical_toolkit.db",)
 HTML_SOURCE_PATH = RESOURCE_DIR / "Capital_Group_Biomedical_Toolkit.html"
-APP_TITLE = "Capital Group Biomedical Toolkit"
+APP_TITLE = "Biomedical Suite"
 BRANCHES = ("Capital",)
 PENDING_TERMINAL = ("Resolved", "Decommissioned")
