@@ -47,7 +47,7 @@ In **ID Cards**, select one or more devices (Ctrl/Shift-click for multiple selec
 
 ### Data persistence and Capital branch
 
-The live database is stored in `%LOCALAPPDATA%\CapitalGroupBiomedicalToolkit\biomedical_toolkit.db` on Windows (or `$XDG_DATA_HOME/CapitalGroupBiomedicalToolkit/biomedical_toolkit.db` when configured on Linux/macOS). On first launch after this update, an existing database beside the source checkout or executable is copied into the new location without deleting the original. Inventory imports accept Capital-branch rows only; device lookup searches by device name, serial number, or asset code.
+The live database is stored in `%LOCALAPPDATA%\CapitalGroupBiomedicalToolkit\biomedical_toolkit.db` on Windows (or `$XDG_DATA_HOME/CapitalGroupBiomedicalToolkit/biomedical_toolkit.db` when configured on Linux/macOS). New installations start with an empty device inventory, maintenance history, work orders, supplier records, and PPM schedule; add data through the app's import and entry tools. On first launch after this update, an existing database beside the source checkout or executable is copied into the new location without deleting the original. App updates keep using this same per-user database and do not clear or replace it, so existing inventory and PPM data remain on that computer. Inventory imports accept Capital-branch rows only; device lookup searches by device name, serial number, or asset code.
 
 ### Updating the installed Windows application
 

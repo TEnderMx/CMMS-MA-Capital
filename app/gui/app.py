@@ -11,7 +11,7 @@ import threading
 import customtkinter as ctk
 
 from app.admin_auth import has_admin_password, set_admin_password, verify_admin_password
-from app.config import APP_TITLE, BRANCHES, DB_PATH, HTML_SOURCE_PATH
+from app.config import APP_TITLE, BRANCHES, DB_PATH
 from app.database import get_connection, initialize_database
 from app.excel_import import ExcelImportError, apply_import, preview_import, workbook_sheets
 from app.gui.tabs import (
@@ -227,7 +227,7 @@ def _check_for_updates(root: ctk.CTk, button: ctk.CTkButton, on_close) -> None:
 
 
 def launch_app() -> None:
-    initialize_database(DB_PATH, HTML_SOURCE_PATH)
+    initialize_database(DB_PATH)
     conn_ctx = get_connection(DB_PATH)
     conn = conn_ctx.__enter__()
     mobile_access = MobilePPMAccess(DB_PATH)

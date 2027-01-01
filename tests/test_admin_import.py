@@ -34,9 +34,7 @@ class AdminAndExcelImportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             db = root / "toolkit.db"
-            html = root / "empty.html"
-            html.write_text("", encoding="utf-8")
-            initialize_database(db, html)
+            initialize_database(db)
             workbook = Workbook()
             sheet = workbook.active
             sheet.title = "Devices"
@@ -65,9 +63,7 @@ class AdminAndExcelImportTests(unittest.TestCase):
     def test_ppm_users_have_separate_passwords_and_can_be_disabled(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             db = Path(directory) / "toolkit.db"
-            html = db.parent / "empty.html"
-            html.write_text("", encoding="utf-8")
-            initialize_database(db, html)
+            initialize_database(db)
             with get_connection(db) as conn:
                 set_admin_password(conn, "admin password 123")
                 add_ppm_user(conn, "tech1", "phone password 123")
@@ -83,9 +79,7 @@ class AdminAndExcelImportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             legacy, durable = root / "old.db", root / "user-data" / "toolkit.db"
-            html = root / "empty.html"
-            html.write_text("", encoding="utf-8")
-            initialize_database(legacy, html)
+            initialize_database(legacy)
             with get_connection(legacy) as conn:
                 conn.execute(
                     "INSERT INTO devices(branch, asset_id, device) VALUES('Capital', 'CA-1', 'Monitor')"
@@ -95,7 +89,7 @@ class AdminAndExcelImportTests(unittest.TestCase):
             ), patch("app.database.DB_PATH", durable), patch(
                 "app.database.LEGACY_DB_PATHS", (legacy,)
             ):
-                initialize_database(durable, html)
+                initialize_database(durable)
             with get_connection(durable) as conn:
                 self.assertEqual(
                     conn.execute("SELECT device FROM devices WHERE asset_id='CA-1'").fetchone()[0],
