@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import tkinter.filedialog as fd
 import tkinter.messagebox as mb
+import os
 from pathlib import Path
+import subprocess
+import sys
+import threading
 
 import customtkinter as ctk
 
@@ -32,6 +36,7 @@ from app.gui.ui_helpers import apply_tree_theme
 from app.mobile_ppm import MobilePPMAccess
 from app.repositories import ToolkitRepository
 from app.services import ToolkitService
+from app.update import APP_VERSION, UpdateRelease, latest_update
 
 NAVIGATION = [
     ("", [("Overview", AnalysisTab)]),
@@ -155,6 +160,63 @@ def _import_excel(root: ctk.CTk, conn, ctx: AppContext) -> None:
         mb.showerror("Excel import failed", str(exc), parent=root)
     except Exception as exc:
         mb.showerror("Excel import failed", f"Unexpected error: {exc}", parent=root)
+
+
+def _check_for_updates(root: ctk.CTk, button: ctk.CTkButton, on_close) -> None:
+    button.configure(state="disabled", text="Checking for updates…")
+
+    def check() -> None:
+        release = None
+        error = None
+        try:
+            release = latest_update()
+        except Exception as exc:
+            error = exc
+        root.after(0, lambda: show_result(release, error))
+
+    def show_result(release: UpdateRelease | None, error: Exception | None) -> None:
+        button.configure(state="normal", text="Check for updates")
+        if error:
+            mb.showerror("Update check failed", str(error), parent=root)
+            return
+        if release is None:
+            mb.showinfo("Application updates", f"You are using the latest version (v{APP_VERSION}).", parent=root)
+            return
+        if not getattr(sys, "frozen", False):
+            mb.showinfo(
+                "Application update available",
+                f"Version {release.tag_name} is available. Install the Windows release package from GitHub to update this source checkout.",
+                parent=root,
+            )
+            return
+        if not mb.askyesno(
+            "Application update available",
+            f"Version {release.tag_name} is available. The verified update will download and install after this app closes. Continue?",
+            parent=root,
+        ):
+            return
+        app_dir = Path(sys.executable).resolve().parent
+        updater = app_dir / "update.bat"
+        if not updater.is_file():
+            mb.showerror(
+                "Updater unavailable",
+                "The updater is missing. Install the app from the official Windows release package.",
+                parent=root,
+            )
+            return
+        command = f'""{updater}" {os.getpid()}"'
+        try:
+            subprocess.Popen(
+                ["cmd.exe", "/c", command],
+                cwd=app_dir,
+                creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
+            )
+        except OSError as exc:
+            mb.showerror("Updater unavailable", str(exc), parent=root)
+            return
+        on_close()
+
+    threading.Thread(target=check, name="release-check", daemon=True).start()
 
 
 def launch_app() -> None:
@@ -380,6 +442,19 @@ def launch_app() -> None:
             font=ctk.CTkFont(family=FONT, size=11),
             command=command,
         ).pack(fill="x")
+    update_button = ctk.CTkButton(
+        footer,
+        text="Check for updates",
+        anchor="w",
+        height=30,
+        corner_radius=7,
+        fg_color="transparent",
+        hover_color=COLORS["surface_alt"],
+        text_color=COLORS["muted_text"],
+        font=ctk.CTkFont(family=FONT, size=11),
+        command=lambda: _check_for_updates(root, update_button, on_close),
+    )
+    update_button.pack(fill="x")
     mode_switch = ctk.CTkSwitch(
         footer,
         text="Dark mode",

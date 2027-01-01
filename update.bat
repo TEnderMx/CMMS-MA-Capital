@@ -2,6 +2,11 @@
 setlocal
 cd /d "%~dp0"
 
+if not "%~1"=="" (
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0update.ps1" -WaitPid "%~1"
+  exit /b %errorlevel%
+)
+
 where git >nul 2>nul
 if errorlevel 1 (
   echo Git for Windows is required to update this source checkout.
