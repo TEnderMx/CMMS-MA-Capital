@@ -8,33 +8,43 @@ from app.database import get_connection, initialize_database
 
 
 class DatabaseInitTests(unittest.TestCase):
-    def test_new_database_starts_without_inventory_or_maintenance_records(self):
+    def test_initialize_without_html_is_empty_and_idempotent(self):
+        empty_tables = (
+            "devices",
+            "events",
+            "maintenance_requests",
+            "work_orders",
+            "vendors",
+            "suppliers",
+            "parts_history",
+            "gahar_items",
+            "ppm_jobs",
+            "ppm_checklist_results",
+            "ppm_users",
+        )
+
+        def row_counts(db):
+            with get_connection(db) as conn:
+                return {
+                    table: conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                    for table in empty_tables
+                }
+
         with tempfile.TemporaryDirectory() as td:
             db = Path(td) / "test.db"
             initialize_database(db)
+            first = row_counts(db)
             with get_connection(db) as conn:
-                for table in (
-                    "devices",
-                    "events",
-                    "maintenance_requests",
-                    "work_orders",
-                    "vendors",
-                    "suppliers",
-                    "parts_history",
-                    "gahar_items",
-                    "ppm_jobs",
-                    "ppm_checklist_results",
-                    "ppm_users",
-                ):
-                    with self.subTest(table=table):
-                        self.assertEqual(
-                            conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0],
-                            0,
-                        )
-                self.assertGreater(
+                checklist_count = conn.execute("SELECT COUNT(*) FROM ppm_checklist_items").fetchone()[0]
+            initialize_database(db)
+            self.assertEqual(first, row_counts(db))
+            self.assertEqual(first, {table: 0 for table in empty_tables})
+            with get_connection(db) as conn:
+                self.assertEqual(
                     conn.execute("SELECT COUNT(*) FROM ppm_checklist_items").fetchone()[0],
-                    0,
+                    checklist_count,
                 )
+            self.assertGreater(checklist_count, 0)
 
     def test_reinitializing_database_preserves_existing_user_data(self):
         with tempfile.TemporaryDirectory() as td:

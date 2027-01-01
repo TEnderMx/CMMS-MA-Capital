@@ -18,6 +18,15 @@ class ServiceTests(unittest.TestCase):
         self.conn = self.conn_ctx.__enter__()
         self.repo = ToolkitRepository(self.conn)
         self.service = ToolkitService(self.repo)
+        self.repo.add_device(
+            {
+                "branch": "Capital",
+                "asset_id": "CA-PPM-001",
+                "device": "Test Monitor",
+                "status": "Active",
+            }
+        )
+        self.conn.commit()
 
     def tearDown(self):
         self.conn_ctx.__exit__(None, None, None)
@@ -43,14 +52,6 @@ class ServiceTests(unittest.TestCase):
         self.assertGreaterEqual(summary["total"], 1)
 
     def test_ppm_rows_status(self):
-        self.service.add_device(
-            {
-                "branch": "Capital",
-                "asset_id": "CA-PPM-001",
-                "device": "Test PPM device",
-            }
-        )
-        self.conn.commit()
         rows = self.service.ppm_rows(branch="Capital")
         self.assertGreater(len(rows), 0)
         self.assertIn(rows[0]["overall"], {"OVERDUE", "Due Soon", "OK", "Not Scheduled"})

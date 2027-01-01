@@ -48,6 +48,11 @@ CREATE TABLE IF NOT EXISTS devices (
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(branch, asset_id)
 );
+CREATE TABLE IF NOT EXISTS device_custom_fields (
+    column_name TEXT PRIMARY KEY,
+    header TEXT NOT NULL,
+    position INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     branch TEXT NOT NULL,

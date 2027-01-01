@@ -60,6 +60,42 @@ class AdminAndExcelImportTests(unittest.TestCase):
             self.assertTrue(list((root / "backups").glob("*.db")))
             conn.close()
 
+    def test_import_creates_custom_excel_fields_and_defaults_single_branch(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            db = root / "toolkit.db"
+            initialize_database(db)
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.append(["Asset Code", "Equipment Name", "Department", "Room Number"])
+            sheet.append(["CA-NEW-1", "Infusion Pump", "ICU", "Room 204"])
+            xlsx = root / "devices.xlsx"
+            workbook.save(xlsx)
+
+            conn = sqlite3.connect(db)
+            conn.row_factory = sqlite3.Row
+            preview = preview_import(conn, xlsx)
+            self.assertEqual(preview.new_fields, ("Room Number",))
+            result = apply_import(conn, xlsx)
+            self.assertEqual(result.new_fields, ("Room Number",))
+
+            custom_field = conn.execute(
+                "SELECT column_name FROM device_custom_fields WHERE header='Room Number'"
+            ).fetchone()["column_name"]
+            row = conn.execute(
+                f'SELECT branch, asset_id, device, "{custom_field}" FROM devices'
+            ).fetchone()
+            self.assertEqual(tuple(row), ("Capital", "CA-NEW-1", "Infusion Pump", "Room 204"))
+
+            sheet.delete_cols(4)
+            workbook.save(xlsx)
+            apply_import(conn, xlsx)
+            self.assertEqual(
+                conn.execute(f'SELECT "{custom_field}" FROM devices').fetchone()[0],
+                "Room 204",
+            )
+            conn.close()
+
     def test_ppm_users_have_separate_passwords_and_can_be_disabled(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             db = Path(directory) / "toolkit.db"

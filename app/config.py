@@ -13,7 +13,6 @@ else:
     DATA_DIR = Path.home() / ".local" / "share"
 DATA_DIR = DATA_DIR / "CapitalGroupBiomedicalToolkit"
 
-BASE_DIR = PROJECT_DIR
 DB_PATH = DATA_DIR / "biomedical_toolkit.db"
 if getattr(sys, "frozen", False):
     LEGACY_DB_PATHS = (Path(sys.executable).resolve().parent / "biomedical_toolkit.db",)
