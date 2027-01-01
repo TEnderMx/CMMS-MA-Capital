@@ -49,11 +49,11 @@ jobs:
           $output = "dist\Biomedical Suite"
           Copy-Item update.ps1 "$output\update.ps1"
           Compress-Archive -Path "$output\*" `
-            -DestinationPath "dist\Biomedical Suite.zip" `
+            -DestinationPath "dist\Biomedical.Suite.zip" `
             -CompressionLevel Optimal
-          $hash = (Get-FileHash "dist\Biomedical Suite.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  Biomedical Suite.zip" |
-            Set-Content "dist\Biomedical Suite.zip.sha256" -Encoding ascii
+          $hash = (Get-FileHash "dist\Biomedical.Suite.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  Biomedical.Suite.zip" |
+            Set-Content "dist\Biomedical.Suite.zip.sha256" -Encoding ascii
 
       - name: Publish GitHub release
         env:
@@ -61,8 +61,8 @@ jobs:
         shell: pwsh
         run: |
           gh release create "${{ github.ref_name }}" `
-            "dist\Biomedical Suite.zip" `
-            "dist\Biomedical Suite.zip.sha256" `
+            "dist\Biomedical.Suite.zip" `
+            "dist\Biomedical.Suite.zip.sha256" `
             --repo "${{ github.repository }}" `
             --title "${{ github.ref_name }}" `
             --generate-notes

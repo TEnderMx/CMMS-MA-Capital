@@ -53,7 +53,7 @@ The live database is stored in `%LOCALAPPDATA%\CapitalGroupBiomedicalToolkit\bio
 
 Use the **Check for updates** action in the app. When a newer stable GitHub release is available, confirm the update; the app closes, the companion updater downloads the release package, verifies its SHA-256 checksum, installs the files, and restarts the app. The database remains in the user's application-data folder and is not replaced by app updates. The updater requires an internet connection and permission to write to the folder where the app was installed.
 
-Windows releases are produced by `.github/workflows/windows-release.yml` when a `vMAJOR.MINOR.PATCH` tag is pushed. The release includes `Biomedical Suite.zip` and its `.sha256` checksum. This updater uses public GitHub Releases, so the repository source and release assets are publicly accessible. Extract the complete folder before launching; do not move only the executable.
+Windows releases are produced by `.github/workflows/windows-release.yml` when a `vMAJOR.MINOR.PATCH` tag is pushed. The release includes `Biomedical.Suite.zip` and its `.sha256` checksum. This updater uses public GitHub Releases, so the repository source and release assets are publicly accessible. Extract the complete folder before launching; do not move only the executable.
 
 ### Trello work logs
 

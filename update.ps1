@@ -5,7 +5,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $repository = "TEnderMx/CMMS-MA-Capital"
-$assetName = "Biomedical Suite.zip"
+$assetName = "Biomedical.Suite.zip"
 $releaseApi = "https://api.github.com/repos/$repository/releases/latest"
 $installDirectory = Split-Path -Parent $MyInvocation.MyCommand.Path
 $executablePath = Join-Path $installDirectory "Biomedical Suite.exe"
