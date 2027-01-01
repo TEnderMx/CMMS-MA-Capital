@@ -196,7 +196,7 @@ def _check_for_updates(root: ctk.CTk, button: ctk.CTkButton, on_close) -> None:
         ):
             return
         app_dir = Path(sys.executable).resolve().parent
-        updater = app_dir / "update.bat"
+        updater = app_dir / "update.ps1"
         if not updater.is_file():
             mb.showerror(
                 "Updater unavailable",
@@ -204,10 +204,17 @@ def _check_for_updates(root: ctk.CTk, button: ctk.CTkButton, on_close) -> None:
                 parent=root,
             )
             return
-        command = f'""{updater}" {os.getpid()}"'
         try:
             subprocess.Popen(
-                ["cmd.exe", "/c", command],
+                [
+                    "powershell.exe",
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    str(updater),
+                    str(os.getpid()),
+                ],
                 cwd=app_dir,
                 creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
             )

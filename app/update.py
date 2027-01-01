@@ -10,7 +10,7 @@ from app.version import APP_VERSION
 
 GITHUB_REPOSITORY = "TEnderMx/CMMS-MA-Capital"
 RELEASE_API = f"https://api.github.com/repos/{GITHUB_REPOSITORY}/releases/latest"
-RELEASE_ASSET = "Capital.Biomedical.Toolkit.zip"
+RELEASE_ASSET = "Biomedical.Suite.zip"
 _VERSION_PATTERN = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 
 
