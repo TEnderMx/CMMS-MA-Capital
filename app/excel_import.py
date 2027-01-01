@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, datetime
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +19,12 @@ from app.database import _row_hash
 
 FIELD_ALIASES = {
     "branch": ("branch", "facility", "site"),
-    "asset_id": ("asset id", "asset_id", "asset", "id", "asset number"),
+    "asset_id": (
+        "asset id", "asset_id", "asset", "id", "asset number", "asset code",
+        "asset no", "asset no.", "equipment id", "equipment code", "equipment no",
+        "equipment no.", "tag id", "tag number", "tag no", "tag no.",
+        "inventory id", "inventory number", "inventory no.",
+    ),
     "floor": ("floor", "location", "building/floor"),
     "dept": ("department", "dept", "unit"),
     "device": ("device", "device name", "equipment", "equipment name"),
@@ -31,6 +38,7 @@ FIELD_ALIASES = {
     "site_engineer": ("site engineer", "engineer"),
     "service_contract": ("service contract", "contract"),
     "year_mfg": ("year manufactured", "year mfg", "manufacture year"),
+    "warranty_end": ("warranty end", "warranty expiry", "warranty expiration"),
     "status": ("status", "equipment status"),
     "criticality": ("criticality", "criticality level"),
     "crit_alarm": ("critical alarm", "crit alarm", "alarm device"),
@@ -57,6 +65,7 @@ class ImportPreview:
     removals: int
     skipped: int
     backup_path: Path | None = None
+    new_fields: tuple[str, ...] = ()
 
     @property
     def summary(self) -> str:
@@ -67,6 +76,7 @@ class ImportPreview:
             f"Updated devices: {self.updates}\n"
             f"Removed devices: {self.removals}\n"
             f"Skipped rows: {self.skipped}"
+            + (f"\nNew Excel fields: {', '.join(self.new_fields)}" if self.new_fields else "")
         )
 
 
@@ -103,7 +113,23 @@ def _column_map(headers: list[Any]) -> dict[str, int]:
     return mapping
 
 
-def read_device_rows(path: Path, sheet_name: str | None = None) -> tuple[str, list[dict[str, str]]]:
+def _custom_column_map(headers: list[Any], known_columns: dict[str, int]) -> dict[str, tuple[int, str]]:
+    used_indexes = set(known_columns.values())
+    result: dict[str, tuple[int, str]] = {}
+    for index, value in enumerate(headers):
+        header = str(value or "").strip()
+        normalized = _clean_header(header)
+        if not normalized or index in used_indexes:
+            continue
+        slug = re.sub(r"[^a-z0-9]+", "_", normalized).strip("_")[:48] or f"field_{index + 1}"
+        suffix = sha256(normalized.encode("utf-8")).hexdigest()[:8]
+        result[f"excel_{slug}_{suffix}"] = (index, header)
+    return result
+
+
+def read_device_rows(
+    path: Path, sheet_name: str | None = None
+) -> tuple[str, list[dict[str, str]], dict[str, tuple[str, int]]]:
     if load_workbook is None:
         raise ExcelImportError("Excel import requires openpyxl. Install it with: pip install openpyxl")
     if path.suffix.lower() not in {".xlsx", ".xlsm"}:
@@ -119,15 +145,27 @@ def read_device_rows(path: Path, sheet_name: str | None = None) -> tuple[str, li
         except StopIteration as exc:
             raise ExcelImportError("The selected worksheet is empty.") from exc
         mapping = _column_map(headers)
-        missing = {"branch", "asset_id", "device"} - set(mapping)
+        missing = {"asset_id", "device"} - set(mapping)
         if missing:
             raise ExcelImportError("Missing required columns: " + ", ".join(sorted(missing)))
+        custom_columns = _custom_column_map(headers, mapping)
+        if "branch" not in mapping and len(BRANCHES) != 1:
+            raise ExcelImportError("Missing required column: branch (or a configured single branch)")
         rows: list[dict[str, str]] = []
         for values in iterator:
             row = {field: _value(values[index] if index < len(values) else "") for field, index in mapping.items()}
+            if "branch" not in mapping:
+                row["branch"] = BRANCHES[0]
+            row.update({
+                column: _value(values[index] if index < len(values) else "")
+                for column, (index, _header) in custom_columns.items()
+            })
             if any(row.values()):
                 rows.append(row)
-        return selected, rows
+        return selected, rows, {
+            column: (header, index)
+            for column, (index, header) in custom_columns.items()
+        }
     finally:
         workbook.close()
 
@@ -135,6 +173,7 @@ def read_device_rows(path: Path, sheet_name: str | None = None) -> tuple[str, li
 def _device_hash(row: dict[str, str]) -> str:
     source = {"branch": row.get("branch", ""), "id": row.get("asset_id", "")}
     source.update({field: row.get(field, "") for field in DEVICE_COLUMNS if field != "asset_id"})
+    source.update({field: value for field, value in row.items() if field not in DEVICE_COLUMNS})
     return _row_hash(source)
 
 
@@ -151,7 +190,7 @@ def _incoming(rows: list[dict[str, str]]) -> tuple[dict[tuple[str, str], dict[st
 
 
 def preview_import(conn: sqlite3.Connection, path: Path, sheet_name: str | None = None) -> ImportPreview:
-    sheet, rows = read_device_rows(path, sheet_name)
+    sheet, rows, custom_columns = read_device_rows(path, sheet_name)
     incoming, skipped = _incoming([row for row in rows if row.get("branch", "").strip() in BRANCHES])
     skipped += sum(row.get("branch", "").strip() not in BRANCHES for row in rows)
     existing = {
@@ -162,7 +201,18 @@ def preview_import(conn: sqlite3.Connection, path: Path, sheet_name: str | None 
         key in existing and _device_hash(row) != (existing[key]["source_hash"] or "")
         for key, row in incoming.items()
     )
-    return ImportPreview(sheet, len(rows), sum(key not in existing for key in incoming), updates, len(set(existing) - set(incoming)), skipped)
+    known_fields = {
+        row["column_name"]
+        for row in conn.execute("SELECT column_name FROM device_custom_fields")
+    }
+    new_fields = tuple(
+        header for column, (header, _position) in custom_columns.items()
+        if column not in known_fields
+    )
+    return ImportPreview(
+        sheet, len(rows), sum(key not in existing for key in incoming), updates,
+        len(set(existing) - set(incoming)), skipped, new_fields=new_fields,
+    )
 
 
 def _backup_connection(conn: sqlite3.Connection, destination: Path) -> None:
@@ -182,7 +232,7 @@ def apply_import(
     backup_dir: Path | None = None,
 ) -> ImportPreview:
     preview = preview_import(conn, path, sheet_name)
-    sheet, rows = read_device_rows(path, sheet_name)
+    sheet, rows, custom_columns = read_device_rows(path, sheet_name)
     incoming, skipped = _incoming([row for row in rows if row.get("branch", "").strip() in BRANCHES])
     skipped += sum(row.get("branch", "").strip() not in BRANCHES for row in rows)
     backup_path = None
@@ -190,14 +240,31 @@ def apply_import(
         backup_path = backup_dir / f"biomedical_toolkit_backup_{datetime.now():%Y%m%d_%H%M%S}.db"
         _backup_connection(conn, backup_path)
 
-    columns = list(DEVICE_COLUMNS)
-    assignments = ", ".join(f"{column}=excluded.{column}" for column in columns)
     try:
         conn.execute("BEGIN IMMEDIATE")
+        device_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(devices)")
+        }
+        for column, (header, position) in custom_columns.items():
+            if column not in device_columns:
+                conn.execute(f'ALTER TABLE devices ADD COLUMN "{column}" TEXT')
+                device_columns.add(column)
+            conn.execute(
+                """INSERT INTO device_custom_fields(column_name, header, position)
+                VALUES(?, ?, ?)
+                ON CONFLICT(column_name) DO UPDATE SET
+                    header=excluded.header, position=excluded.position""",
+                (column, header, position),
+            )
+        columns = [*DEVICE_COLUMNS, *custom_columns]
+        quoted_columns = [f'"{column}"' for column in columns]
+        assignments = ", ".join(
+            f'"{column}"=excluded."{column}"' for column in columns
+        )
         for row in incoming.values():
             values = [row.get(column, "") for column in columns]
             conn.execute(
-                f"""INSERT INTO devices({', '.join(columns)}, source_hash, updated_at)
+                f"""INSERT INTO devices({', '.join(quoted_columns)}, source_hash, updated_at)
                 VALUES({', '.join('?' for _ in columns)}, ?, ?)
                 ON CONFLICT(branch, asset_id) DO UPDATE SET {assignments},
                 source_hash=excluded.source_hash, updated_at=excluded.updated_at""",
@@ -213,4 +280,7 @@ def apply_import(
     except Exception:
         conn.rollback()
         raise
-    return ImportPreview(sheet, preview.rows_read, preview.additions, preview.updates, preview.removals, skipped, backup_path)
+    return ImportPreview(
+        sheet, preview.rows_read, preview.additions, preview.updates,
+        preview.removals, skipped, backup_path, preview.new_fields,
+    )

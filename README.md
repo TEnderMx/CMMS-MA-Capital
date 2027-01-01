@@ -8,8 +8,8 @@ The desktop application can synchronize the `devices` inventory from an Excel wo
 
 - Supported formats: `.xlsx` and `.xlsm`.
 - The first row must contain headers.
-- Required columns: `Branch`, `Asset ID` (or `Asset`, `ID`), and `Device`.
-- Other recognized fields include department, floor, model, serial, manufacturer, suppliers, vendors, status, criticality, alarm flags, PM, and calibration dates. Header matching is case-insensitive and accepts common aliases.
+- Required columns: an asset identifier (`Asset ID`, `Asset Code`, `Equipment ID`, `Tag Number`, and common aliases) and a device name. When the workbook has no `Branch` column, the app uses the only configured branch.
+- Other recognized fields include department, floor, model, serial, manufacturer, suppliers, vendors, status, criticality, alarm flags, warranty, PM, and calibration dates. Header matching is case-insensitive and accepts common aliases. Any additional non-empty header is added as a text field and shown as a column in Inventory.
 - The first worksheet is selected automatically. If the workbook has multiple worksheets, the application allows the administrator to select one.
 
 ### Import behavior
@@ -20,7 +20,7 @@ The desktop application can synchronize the `devices` inventory from an Excel wo
 4. Review the preview showing additions, updates, removals, and skipped rows.
 5. Confirm the operation.
 6. The current SQLite database is backed up to the `backups/` folder.
-7. The device inventory is synchronized to the selected worksheet. Rows removed from the workbook are removed from the `devices` table; maintenance history, requests, and work orders are not deleted.
+7. The device inventory is synchronized to the selected worksheet. Rows removed from the workbook are removed from the `devices` table; maintenance history, requests, and work orders are not deleted. Custom fields not included in a later workbook are retained in the database.
 8. All open views refresh after a successful import.
 
 The synchronization runs inside a SQLite transaction. If validation or the database operation fails, the transaction is rolled back and the existing database remains unchanged. A backup is created before the transaction begins.
@@ -47,7 +47,7 @@ In **ID Cards**, select one or more devices (Ctrl/Shift-click for multiple selec
 
 ### Data persistence and Capital branch
 
-The live database is stored in `%LOCALAPPDATA%\CapitalGroupBiomedicalToolkit\biomedical_toolkit.db` on Windows (or `$XDG_DATA_HOME/CapitalGroupBiomedicalToolkit/biomedical_toolkit.db` when configured on Linux/macOS). On first launch after this update, an existing database beside the source checkout or executable is copied into the new location without deleting the original. Inventory imports accept Capital-branch rows only; device lookup searches by device name, serial number, or asset code.
+The app does not read or require `Capital_Group_Biomedical_Toolkit.html`; database initialization uses only the built-in schema and checklist. A clean install starts with an empty inventory that can be populated through Excel import. The live database is stored in `%LOCALAPPDATA%\CapitalGroupBiomedicalToolkit\biomedical_toolkit.db` on Windows (or `$XDG_DATA_HOME/CapitalGroupBiomedicalToolkit/biomedical_toolkit.db` when configured on Linux/macOS). The GitHub release package contains no database, so a clean install creates fresh local data on first launch. On first launch after an update, an existing database beside the source checkout or executable is copied into the new location without deleting the original. In-app updates replace application files only; the per-user database is retained. Inventory imports accept Capital-branch rows only; device lookup searches by device name, serial number, or asset code.
 
 ### Updating the installed Windows application
 

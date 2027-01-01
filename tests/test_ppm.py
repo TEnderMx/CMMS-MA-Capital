@@ -73,9 +73,7 @@ class PPMImportTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         self.db = self.root / "toolkit.db"
-        html = self.root / "empty.html"
-        html.write_text("", encoding="utf-8")
-        initialize_database(self.db, html)
+        initialize_database(self.db)
         self.workbook = self.root / "plan.xlsx"
         _make_plan(self.workbook)
 
@@ -203,9 +201,7 @@ class MobilePPMTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         self.db = self.root / "toolkit.db"
-        html = self.root / "empty.html"
-        html.write_text("", encoding="utf-8")
-        initialize_database(self.db, html)
+        initialize_database(self.db)
         self.workbook = self.root / "plan.xlsx"
         _make_plan(self.workbook)
         with get_connection(self.db) as conn:

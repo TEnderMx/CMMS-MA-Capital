@@ -62,6 +62,19 @@ class InventoryTab:
             mb.showerror("Error", str(exc))
 
     def refresh(self) -> None:
+        custom_fields = self.ctx.repo.conn.execute(
+            "SELECT column_name, header FROM device_custom_fields ORDER BY position, header"
+        ).fetchall()
+        standard_columns = [
+            "Branch", "Asset ID", "Device", "Department", "Model", "Serial",
+            "Mfr", "Status", "Flags",
+        ]
+        self.tree.configure(columns=[*standard_columns, *(field["column_name"] for field in custom_fields)])
+        for column, title in zip(
+            [*standard_columns, *(field["column_name"] for field in custom_fields)],
+            [*standard_columns, *(field["header"] for field in custom_fields)],
+        ):
+            self.tree.heading(column, text=title)
         for i in self.tree.get_children():
             self.tree.delete(i)
         f = QueryFilters(
@@ -77,6 +90,11 @@ class InventoryTab:
                 flags.append("ALARM")
             if "-TEMP-" in (r["asset_id"] or ""):
                 flags.append("NO FORMAL ID")
-            self.tree.insert("", "end", values=(
-                r["branch"], r["asset_id"], r["device"], r["dept"], r["model"], r["serial"], r["mfr"], r["status"], ", ".join(flags) or "—"
-            ))
+            self.tree.insert(
+                "", "end",
+                values=(
+                    r["branch"], r["asset_id"], r["device"], r["dept"], r["model"],
+                    r["serial"], r["mfr"], r["status"], ", ".join(flags) or "—",
+                    *(r[field["column_name"]] or "" for field in custom_fields),
+                ),
+            )

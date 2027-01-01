@@ -47,6 +47,11 @@ jobs:
         shell: pwsh
         run: |
           $output = "dist\Biomedical Suite"
+          $databaseFiles = Get-ChildItem -Path $output -Recurse -File |
+            Where-Object { $_.Extension -in ".db", ".sqlite", ".sqlite3" }
+          if ($databaseFiles) {
+            throw "The Windows release must not include database files: $($databaseFiles.FullName -join ', ')"
+          }
           Copy-Item update.ps1 "$output\update.ps1"
           Compress-Archive -Path "$output\*" `
             -DestinationPath "dist\Biomedical.Suite.zip" `
