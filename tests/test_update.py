@@ -30,12 +30,12 @@ class UpdateCheckTests(unittest.TestCase):
             "prerelease": False,
             "assets": [
                 {
-                    "name": "Capital Biomedical Toolkit.zip",
-                    "browser_download_url": prefix + tag + "/Capital%20Biomedical%20Toolkit.zip",
+                    "name": "Capital.Biomedical.Toolkit.zip",
+                    "browser_download_url": prefix + tag + "/Capital.Biomedical.Toolkit.zip",
                 },
                 {
-                    "name": "Capital Biomedical Toolkit.zip.sha256",
-                    "browser_download_url": prefix + tag + "/Capital%20Biomedical%20Toolkit.zip.sha256",
+                    "name": "Capital.Biomedical.Toolkit.zip.sha256",
+                    "browser_download_url": prefix + tag + "/Capital.Biomedical.Toolkit.zip.sha256",
                 },
             ],
         }

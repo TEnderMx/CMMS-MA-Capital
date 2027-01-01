@@ -5,7 +5,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $Repository = "TEnderMx/CMMS-MA-Capital"
-$ArchiveName = "Capital Biomedical Toolkit.zip"
+$ArchiveName = "Capital.Biomedical.Toolkit.zip"
 $InstallDirectory = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Executable = Join-Path $InstallDirectory "Capital Biomedical Toolkit.exe"
 $TemporaryDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ("capital-toolkit-update-" + [guid]::NewGuid().ToString("N"))
@@ -84,7 +84,7 @@ try {
 
     $robocopy = Join-Path $env:SystemRoot "System32\robocopy.exe"
     & $robocopy $stagingDirectory $InstallDirectory /E /COPY:DAT /DCOPY:DAT /R:2 /W:1 /NFL /NDL /NJH /NJS /NP `
-        /XF "update.ps1" "update.bat"
+        /XF "update.bat"
     if ($LASTEXITCODE -ge 8) {
         throw "Copying the update failed (robocopy exit code $LASTEXITCODE)."
     }
