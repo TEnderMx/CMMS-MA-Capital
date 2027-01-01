@@ -4,37 +4,54 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from app.config import HTML_SOURCE_PATH
 from app.database import get_connection, initialize_database
 
 
 class DatabaseInitTests(unittest.TestCase):
-    def test_initialize_and_seed_idempotent(self):
+    def test_new_database_starts_without_inventory_or_maintenance_records(self):
         with tempfile.TemporaryDirectory() as td:
             db = Path(td) / "test.db"
-            initialize_database(db, HTML_SOURCE_PATH)
+            initialize_database(db)
             with get_connection(db) as conn:
-                first = {
-                    "devices": conn.execute("SELECT COUNT(*) FROM devices").fetchone()[0],
-                    "events": conn.execute("SELECT COUNT(*) FROM events").fetchone()[0],
-                    "vendors": conn.execute("SELECT COUNT(*) FROM vendors").fetchone()[0],
-                    "suppliers": conn.execute("SELECT COUNT(*) FROM suppliers").fetchone()[0],
-                    "parts": conn.execute("SELECT COUNT(*) FROM parts_history").fetchone()[0],
-                    "gahar": conn.execute("SELECT COUNT(*) FROM gahar_items").fetchone()[0],
-                }
-            initialize_database(db, HTML_SOURCE_PATH)
+                for table in (
+                    "devices",
+                    "events",
+                    "maintenance_requests",
+                    "work_orders",
+                    "vendors",
+                    "suppliers",
+                    "parts_history",
+                    "gahar_items",
+                    "ppm_jobs",
+                    "ppm_checklist_results",
+                    "ppm_users",
+                ):
+                    with self.subTest(table=table):
+                        self.assertEqual(
+                            conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0],
+                            0,
+                        )
+                self.assertGreater(
+                    conn.execute("SELECT COUNT(*) FROM ppm_checklist_items").fetchone()[0],
+                    0,
+                )
+
+    def test_reinitializing_database_preserves_existing_user_data(self):
+        with tempfile.TemporaryDirectory() as td:
+            db = Path(td) / "test.db"
+            initialize_database(db)
             with get_connection(db) as conn:
-                second = {
-                    "devices": conn.execute("SELECT COUNT(*) FROM devices").fetchone()[0],
-                    "events": conn.execute("SELECT COUNT(*) FROM events").fetchone()[0],
-                    "vendors": conn.execute("SELECT COUNT(*) FROM vendors").fetchone()[0],
-                    "suppliers": conn.execute("SELECT COUNT(*) FROM suppliers").fetchone()[0],
-                    "parts": conn.execute("SELECT COUNT(*) FROM parts_history").fetchone()[0],
-                    "gahar": conn.execute("SELECT COUNT(*) FROM gahar_items").fetchone()[0],
-                }
-            self.assertEqual(first, second)
-            self.assertGreater(first["devices"], 0)
-            self.assertGreater(first["events"], 0)
+                conn.execute(
+                    "INSERT INTO devices(branch, asset_id, device) VALUES('Capital', 'CA-1', 'Monitor')"
+                )
+                conn.execute(
+                    "INSERT INTO ppm_jobs(branch, asset_id, plan_year, scheduled_month) "
+                    "VALUES('Capital', 'CA-1', 2027, 1)"
+                )
+            initialize_database(db)
+            with get_connection(db) as conn:
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM devices").fetchone()[0], 1)
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM ppm_jobs").fetchone()[0], 1)
 
 
 if __name__ == "__main__":

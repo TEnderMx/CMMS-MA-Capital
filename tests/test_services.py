@@ -4,7 +4,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from app.config import HTML_SOURCE_PATH
 from app.database import get_connection, initialize_database
 from app.repositories import QueryFilters, ToolkitRepository
 from app.services import ToolkitService
@@ -14,7 +13,7 @@ class ServiceTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.db = Path(self.tmp.name) / "test.db"
-        initialize_database(self.db, HTML_SOURCE_PATH)
+        initialize_database(self.db)
         self.conn_ctx = get_connection(self.db)
         self.conn = self.conn_ctx.__enter__()
         self.repo = ToolkitRepository(self.conn)
@@ -44,6 +43,14 @@ class ServiceTests(unittest.TestCase):
         self.assertGreaterEqual(summary["total"], 1)
 
     def test_ppm_rows_status(self):
+        self.service.add_device(
+            {
+                "branch": "Capital",
+                "asset_id": "CA-PPM-001",
+                "device": "Test PPM device",
+            }
+        )
+        self.conn.commit()
         rows = self.service.ppm_rows(branch="Capital")
         self.assertGreater(len(rows), 0)
         self.assertIn(rows[0]["overall"], {"OVERDUE", "Due Soon", "OK", "Not Scheduled"})
