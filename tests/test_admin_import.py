@@ -96,6 +96,29 @@ class AdminAndExcelImportTests(unittest.TestCase):
             )
             conn.close()
 
+    def test_import_uses_s_n_as_asset_id_when_asset_id_is_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            db = root / "toolkit.db"
+            initialize_database(db)
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.append(["S/N", "Equipment Name"])
+            sheet.append(["SN-12345", "Infusion Pump"])
+            xlsx = root / "devices.xlsx"
+            workbook.save(xlsx)
+
+            conn = sqlite3.connect(db)
+            conn.row_factory = sqlite3.Row
+            apply_import(conn, xlsx)
+            row = conn.execute(
+                "SELECT branch, asset_id, serial, device FROM devices"
+            ).fetchone()
+            self.assertEqual(
+                tuple(row), ("Capital", "SN-12345", "SN-12345", "Infusion Pump")
+            )
+            conn.close()
+
     def test_ppm_users_have_separate_passwords_and_can_be_disabled(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             db = Path(directory) / "toolkit.db"
