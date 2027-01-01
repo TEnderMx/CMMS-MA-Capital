@@ -49,9 +49,13 @@ In **ID Cards**, select one or more devices (Ctrl/Shift-click for multiple selec
 
 The live database is stored in `%LOCALAPPDATA%\CapitalGroupBiomedicalToolkit\biomedical_toolkit.db` on Windows (or `$XDG_DATA_HOME/CapitalGroupBiomedicalToolkit/biomedical_toolkit.db` when configured on Linux/macOS). On first launch after this update, an existing database beside the source checkout or executable is copied into the new location without deleting the original. Inventory imports accept Capital-branch rows only; device lookup searches by device name, serial number, or asset code.
 
-### Updating a development checkout
+### Updating the installed Windows application
 
-Close the application, then run `update.bat` from a clean Git checkout on Windows. It fast-forward pulls the latest `tendermx-preventive-maintenance` branch, creates/uses a local `.venv`, installs build dependencies, rebuilds the executable, and launches it. It will stop if the checkout has uncommitted changes; it does not delete or reset the database. This development updater expects the Git checkout and Python launcher to be present; it is not a self-updater for a standalone, source-free executable.
+Use the **Check for updates** action in the app. When a newer stable GitHub release is available, confirm the update; the app closes, the companion updater downloads the release package, verifies its SHA-256 checksum, installs the files, and restarts the app. The database remains in the user's application-data folder and is not replaced by app updates. The updater requires an internet connection and permission to write to the folder where the app was installed.
+
+Windows releases are produced by `.github/workflows/windows-release.yml` when a `vMAJOR.MINOR.PATCH` tag is pushed. The release includes `Capital Biomedical Toolkit.zip` and its `.sha256` checksum. Extract the complete folder before launching; do not move only the executable.
+
+Developers can still run `update.bat` with no arguments from a clean Git checkout; that path fast-forward pulls `tendermx-preventive-maintenance`, installs build dependencies, rebuilds the executable, and launches it. The checkout updater stops if there are uncommitted changes.
 
 ### Trello work logs
 
