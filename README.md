@@ -8,7 +8,7 @@ The desktop application can synchronize the `devices` inventory from an Excel wo
 
 - Supported formats: `.xlsx` and `.xlsm`.
 - The first row must contain headers.
-- Required columns: an asset identifier (`Asset ID`, `Asset Code`, `Equipment ID`, `Tag Number`, and common aliases) and a device name. When the workbook has no `Branch` column, the app uses the only configured branch.
+- Required columns: a device name and an identifier. The identifier can be an asset code (`Asset ID`, `Asset Code`, `Equipment ID`, `Tag Number`, and common aliases); when no asset identifier is present, `S/N`/serial-number is used for the inventory key and serial field. When the workbook has no `Branch` column, the app uses the only configured branch.
 - Other recognized fields include department, floor, model, serial, manufacturer, suppliers, vendors, status, criticality, alarm flags, warranty, PM, and calibration dates. Header matching is case-insensitive and accepts common aliases. Any additional non-empty header is added as a text field and shown as a column in Inventory.
 - The first worksheet is selected automatically. If the workbook has multiple worksheets, the application allows the administrator to select one.
 
