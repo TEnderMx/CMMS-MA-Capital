@@ -397,10 +397,12 @@ def apply_ppm_import(
             )
             conn.executemany(
                 """INSERT INTO ppm_jobs(
-                    branch, asset_id, plan_year, scheduled_month, risk_level,
+                    branch, asset_id, serial, plan_year, scheduled_month, risk_level,
                     interval_months, assigned_to
-                ) VALUES(?,?,?,?,?,?,?)
+                ) VALUES(?,?,?,?,?,?,?,?)
                 ON CONFLICT(branch, asset_id, plan_year, scheduled_month) DO UPDATE SET
+                    serial=CASE WHEN excluded.serial IS NOT NULL AND excluded.serial != ''
+                        THEN excluded.serial ELSE ppm_jobs.serial END,
                     risk_level=excluded.risk_level,
                     interval_months=excluded.interval_months,
                     assigned_to=excluded.assigned_to,
@@ -410,6 +412,7 @@ def apply_ppm_import(
                     (
                         branch,
                         device["asset_id"],
+                        device.get("serial", ""),
                         plan.year,
                         month,
                         device.get("criticality", ""),

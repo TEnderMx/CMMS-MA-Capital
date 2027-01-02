@@ -175,22 +175,57 @@ class _PPMHandler(BaseHTTPRequestHandler):
         if not isinstance(branch, str) or branch not in BRANCHES or not isinstance(asset_id, str):
             self._respond(400, _page("Device required", "<h1>Invalid device link</h1>"))
             return
-        tab = self._one(query, "tab") or "details"
-        if tab not in {"details", "ppm", "history"}:
-            tab = "details"
+        tab = self._one(query, "tab") or "all"
+        if tab not in {"all", "details", "ppm", "history"}:
+            tab = "all"
         with get_connection(self.server.db_path) as conn:
             device = conn.execute(
                 "SELECT * FROM devices WHERE branch=? AND asset_id=?", (branch, asset_id)
             ).fetchone()
+            linked_asset_ids = {asset_id}
+            serial = (device["serial"] if device is not None else None) or ""
+            if not serial:
+                serial_row = conn.execute(
+                    """SELECT serial FROM ppm_jobs WHERE branch=? AND asset_id=?
+                    AND serial IS NOT NULL AND trim(serial) != '' ORDER BY id LIMIT 1""",
+                    (branch, asset_id),
+                ).fetchone()
+                serial = serial_row["serial"] if serial_row else ""
+            if serial and serial.strip():
+                matching_devices = conn.execute(
+                    """SELECT * FROM devices
+                    WHERE branch=? AND serial IS NOT NULL AND trim(serial) != ''
+                    AND lower(trim(serial))=lower(trim(?))
+                    ORDER BY asset_id""",
+                    (branch, serial),
+                ).fetchall()
+                if device is None and matching_devices:
+                    device = matching_devices[0]
+                linked_asset_ids.update(
+                    row["asset_id"] for row in matching_devices
+                )
+                linked_asset_ids.update(
+                    row["asset_id"]
+                    for row in conn.execute(
+                        """SELECT DISTINCT asset_id FROM ppm_jobs
+                        WHERE branch=? AND serial IS NOT NULL AND trim(serial) != ''
+                        AND lower(trim(serial))=lower(trim(?))""",
+                        (branch, serial),
+                    )
+                )
+            linked_asset_ids = sorted(linked_asset_ids)
+            asset_placeholders = ", ".join("?" for _ in linked_asset_ids)
             jobs = conn.execute(
-                """SELECT j.*, d.device, d.dept, d.floor, d.serial, d.model, d.mfr
+                f"""SELECT j.*, d.device, d.dept, d.floor, d.serial, d.model, d.mfr
                 FROM ppm_jobs j LEFT JOIN devices d ON d.branch=j.branch AND d.asset_id=j.asset_id
-                WHERE j.branch=? AND j.asset_id=? ORDER BY j.plan_year, j.scheduled_month""",
-                (branch, asset_id),
+                WHERE j.branch=? AND j.asset_id IN ({asset_placeholders})
+                ORDER BY j.plan_year, j.scheduled_month""",
+                (branch, *linked_asset_ids),
             ).fetchall()
             events = conn.execute(
-                "SELECT * FROM events WHERE branch=? AND asset_id=? ORDER BY event_date DESC, id DESC",
-                (branch, asset_id),
+                f"""SELECT * FROM events WHERE branch=? AND asset_id IN ({asset_placeholders})
+                ORDER BY event_date DESC, id DESC""",
+                (branch, *linked_asset_ids),
             ).fetchall()
             custom_fields = {
                 row["column_name"]: row["header"]
@@ -211,7 +246,12 @@ class _PPMHandler(BaseHTTPRequestHandler):
             token = base64.urlsafe_b64encode(
                 json.dumps([branch, asset_id], ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             ).decode("ascii").rstrip("=")
-        tabs = (("details", "Device"), ("ppm", "PPM"), ("history", "Maintenance history"))
+        tabs = (
+            ("all", "All details"),
+            ("details", "Device"),
+            ("ppm", "PPM"),
+            ("history", "Maintenance history"),
+        )
         device_name = (device["device"] if device else None) or asset_id
         body = (
             f"<h1>{_escape(device_name)}</h1>"
@@ -225,7 +265,7 @@ class _PPMHandler(BaseHTTPRequestHandler):
             + "</nav>"
         )
         excluded = {"id", "source_hash", "created_at", "updated_at"}
-        if tab == "details":
+        if tab in {"all", "details"}:
             if device is None:
                 body += (
                     "<h2>Device details</h2>"
@@ -241,7 +281,7 @@ class _PPMHandler(BaseHTTPRequestHandler):
                     f"<tr><th>{_escape(label)}</th><td>{_escape(value)}</td></tr>"
                     for label, value in values
                 ) + "</table>"
-        elif tab == "history":
+        if tab in {"all", "history"}:
             body += "<h2>Maintenance history</h2>"
             if not events:
                 body += "<p class='muted'>No maintenance events are recorded for this device.</p>"
@@ -255,7 +295,7 @@ class _PPMHandler(BaseHTTPRequestHandler):
                     f"<tr><th>{_escape(label)}</th><td>{_escape(value)}</td></tr>"
                     for label, value in values
                 ) + "</table></section>"
-        else:
+        if tab in {"all", "ppm"}:
             body += "<h2>Scheduled PPM visits</h2>"
             if not jobs:
                 body += "<p class='muted'>No PPM visits are scheduled for this device.</p>"

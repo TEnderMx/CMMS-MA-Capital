@@ -295,6 +295,24 @@ class MobilePPMTests(unittest.TestCase):
         with self.access.server.state_lock:
             csrf = self.access.server.sessions[token][1]
 
+        with get_connection(self.db) as conn:
+            conn.execute(
+                """INSERT INTO ppm_jobs(
+                    branch, asset_id, serial, plan_year, scheduled_month, status
+                ) VALUES('Capital', 'CA-ICU-MON-ALT', ' ser-100 ', 2031, 7, 'Scheduled')"""
+            )
+            ToolkitRepository(conn).add_event(
+                {
+                    "branch": "Capital",
+                    "asset_id": "CA-ICU-MON-ALT",
+                    "event_date": "2031-02-15",
+                    "event_type": "Calibration",
+                    "issue": "Calibration completed",
+                    "status": "Resolved",
+                }
+            )
+            conn.commit()
+
         response, device_page = self._request(
             "GET",
             "/device?branch=Capital&asset_id=CA-ICU-MON-001",
@@ -302,8 +320,22 @@ class MobilePPMTests(unittest.TestCase):
         )
         self.assertEqual(response.status, 200)
         self.assertIn("Maintenance history", device_page)
+        self.assertIn("Scheduled PPM visits", device_page)
+        self.assertIn("July 2031", device_page)
+        self.assertIn("Calibration completed", device_page)
+        self.assertIn("aria-current=\"page\">All details</a>", device_page)
         self.assertIn("?tab=details", device_page)
-        self.assertIn("aria-current=\"page\">Device</a>", device_page)
+
+        response, alternate_device_page = self._request(
+            "GET",
+            "/device?branch=Capital&asset_id=CA-ICU-MON-ALT",
+            headers={"Cookie": session_cookie},
+        )
+        self.assertEqual(response.status, 200)
+        self.assertIn("Monitor", alternate_device_page)
+        self.assertIn("SER-100", alternate_device_page)
+        self.assertIn("January 2030", alternate_device_page)
+        self.assertIn("Loose power cable", alternate_device_page)
 
         response, ppm_page = self._request(
             "GET",
@@ -518,7 +550,7 @@ class MobilePPMTests(unittest.TestCase):
 
         response, page = self._request("GET", qr_path, headers={"Cookie": session_cookie})
         self.assertEqual(response.status, 200)
-        self.assertIn("aria-current=\"page\">Device</a>", page)
+        self.assertIn("aria-current=\"page\">All details</a>", page)
         self.assertIn("Device details are unavailable", page)
         response, ppm_page = self._request(
             "GET",

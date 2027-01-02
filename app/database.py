@@ -193,6 +193,7 @@ CREATE TABLE IF NOT EXISTS ppm_jobs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     branch TEXT NOT NULL,
     asset_id TEXT NOT NULL,
+    serial TEXT,
     plan_year INTEGER NOT NULL,
     scheduled_month INTEGER NOT NULL,
     risk_level TEXT,
@@ -268,6 +269,9 @@ def initialize_database(db_path: Path | str = DB_PATH) -> None:
         device_columns = {row["name"] for row in conn.execute("PRAGMA table_info(devices)")}
         if "warranty_end" not in device_columns:
             conn.execute("ALTER TABLE devices ADD COLUMN warranty_end TEXT")
+        ppm_job_columns = {row["name"] for row in conn.execute("PRAGMA table_info(ppm_jobs)")}
+        if "serial" not in ppm_job_columns:
+            conn.execute("ALTER TABLE ppm_jobs ADD COLUMN serial TEXT")
         checklist_count = conn.execute("SELECT COUNT(*) FROM ppm_checklist_items").fetchone()[0]
         if checklist_count == 0:
             conn.executemany(

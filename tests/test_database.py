@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from app.database import get_connection, initialize_database
+from app.database import SCHEMA_SQL, get_connection, initialize_database
 
 
 class DatabaseInitTests(unittest.TestCase):
@@ -62,6 +62,20 @@ class DatabaseInitTests(unittest.TestCase):
             with get_connection(db) as conn:
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM devices").fetchone()[0], 1)
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM ppm_jobs").fetchone()[0], 1)
+
+    def test_initialization_adds_serial_to_existing_ppm_jobs(self):
+        with tempfile.TemporaryDirectory() as td:
+            db = Path(td) / "test.db"
+            with get_connection(db) as conn:
+                old_schema = SCHEMA_SQL.replace(
+                    "    asset_id TEXT NOT NULL,\n    serial TEXT,\n    plan_year",
+                    "    asset_id TEXT NOT NULL,\n    plan_year",
+                )
+                conn.executescript(old_schema)
+            initialize_database(db)
+            with get_connection(db) as conn:
+                columns = {row["name"] for row in conn.execute("PRAGMA table_info(ppm_jobs)")}
+                self.assertIn("serial", columns)
 
 
 if __name__ == "__main__":
