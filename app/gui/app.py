@@ -237,6 +237,9 @@ def launch_app() -> None:
 
     root = ctk.CTk()
     root.title(APP_TITLE)
+    if os.name == "nt":
+        icon_path = Path(__file__).resolve().parents[1] / "biomedical_suite.ico"
+        root.iconbitmap(str(icon_path))
     width = min(1440, root.winfo_screenwidth() - 80)
     height = min(900, root.winfo_screenheight() - 100)
     root.geometry(
@@ -387,6 +390,8 @@ def launch_app() -> None:
                     authorize=lambda: _authorize(root, conn),
                     mobile_access=mobile_access,
                 )
+            elif cls is CardsTab:
+                page = cls(frame, ctx, mobile_access=mobile_access)
             else:
                 page = cls(frame, ctx)
             page_frames[name] = frame
@@ -469,6 +474,7 @@ def launch_app() -> None:
         text_color=COLORS["muted_text"],
     )
     mode_switch.pack(anchor="w", padx=8, pady=(8, 0))
+    mode_switch.select()
 
     def on_close() -> None:
         mobile_access.stop()

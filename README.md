@@ -35,7 +35,9 @@ The reusable checklist is an editable starting template, not a manufacturer proc
 
 ### Phone-based PPM with ngrok
 
-Install ngrok for Windows, configure its authtoken using ngrok's own setup instructions, and ensure `ngrok` is on `PATH`. First, create staff accounts with **Manage QR users**. In **PPM Schedule**, choose **Start phone access**, authorize with the app's admin password, and confirm the temporary HTTPS tunnel. Select a scheduled visit and choose **Device QR**; scan the QR code from the phone. Sign in with a staff PPM account, save progress while working, and complete every checklist item before completing the visit. Choose **Stop** when finished; closing the desktop app also stops the tunnel.
+Install ngrok for Windows, configure its authtoken using ngrok's setup instructions, and ensure `ngrok` is on `PATH`. To print permanent device QR codes, reserve a stable HTTPS domain in ngrok, set the `NGROK_URL` environment variable to that origin (for example, `https://your-domain.ngrok-free.app`), and restart the app. The QR contains a fixed link to a live, authenticated device page with **Device**, **PPM**, and **Maintenance history** tabs; its data stays current as the local database changes. The URL remains the same when the tunnel restarts, but the page is reachable only while the desktop app and ngrok tunnel are running. Without `NGROK_URL`, PPM's **Device QR** is temporary and the ID-card printer will explain how to configure a permanent domain.
+
+Create staff accounts with **Manage QR users**. In **PPM Schedule**, choose **Start phone access**, authorize with the app's admin password, and confirm the tunnel. Sign in with a staff PPM account, save progress while working, and complete every checklist item before completing the visit. Choose **Stop** when finished; closing the desktop app also stops the tunnel.
 
 The **Manage QR users** button lets an administrator create and disable separate phone accounts; QR users do not use the administrator password. The mobile service binds only to `127.0.0.1`, limits repeated login attempts, and requires a per-session CSRF token for updates. The tunnel makes the sign-in page reachable from the internet while running, so only share the QR/URL with authorized staff and stop the tunnel after use. No checklist or device data is stored by ngrok configuration.
 
@@ -74,6 +76,7 @@ python -m PyInstaller `
   --windowed `
   --name "Biomedical Suite" `
   --icon "app\biomedical_suite.ico" `
+  --add-data "app\biomedical_suite.ico;app" `
   --collect-all customtkinter `
   --collect-all qrcode `
   main.py

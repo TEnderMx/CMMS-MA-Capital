@@ -4,6 +4,7 @@ import base64
 import html
 import http.cookies
 import json
+import os
 import sqlite3
 import shutil
 import subprocess
@@ -39,6 +40,8 @@ body{{font:16px system-ui,sans-serif;max-width:760px;margin:0 auto;padding:20px;
 main{{background:#fff;border:1px solid #dce4ee;border-radius:12px;padding:20px}}
 h1{{font-size:1.45rem}}h2{{font-size:1.1rem;margin-bottom:.3rem}}
 .muted{{color:#536273}}.card{{border:1px solid #dce4ee;border-radius:8px;padding:12px;margin:12px 0}}
+nav{{display:flex;flex-wrap:wrap;gap:8px;border-bottom:1px solid #dce4ee;padding-bottom:12px}}nav a{{padding:8px 12px;border-radius:6px;background:#eaf1f6;text-decoration:none}}nav a[aria-current="page"]{{background:#146c94;color:#fff}}
+table{{width:100%;border-collapse:collapse}}th,td{{padding:8px;text-align:left;vertical-align:top;border-bottom:1px solid #e5eaf0}}th{{width:40%;color:#536273}}
 label{{display:block;margin:10px 0 4px}}input,select,textarea,button{{font:inherit;width:100%;padding:10px;border:1px solid #b7c5d6;border-radius:6px;box-sizing:border-box}}
 textarea{{min-height:76px}}button{{background:#146c94;color:#fff;border:0;font-weight:600;margin-top:14px}}
 a{{color:#075985}}.status{{font-weight:600}}.check{{margin:8px 0}}
@@ -156,6 +159,7 @@ class _PPMHandler(BaseHTTPRequestHandler):
     def _device_page(self, request_path: str, query: dict[str, list[str]]) -> None:
         branch = self._one(query, "branch")
         asset_id = self._one(query, "asset_id")
+        token = ""
         if request_path.startswith("/device/"):
             token = request_path.removeprefix("/device/").split("/", 1)[0]
             try:
@@ -169,36 +173,113 @@ class _PPMHandler(BaseHTTPRequestHandler):
         if not isinstance(branch, str) or branch not in BRANCHES or not isinstance(asset_id, str):
             self._respond(400, _page("Device required", "<h1>Invalid device link</h1>"))
             return
+        tab = self._one(query, "tab") or "ppm"
+        if tab not in {"details", "ppm", "history"}:
+            tab = "ppm"
         with get_connection(self.server.db_path) as conn:
+            device = conn.execute(
+                "SELECT * FROM devices WHERE branch=? AND asset_id=?", (branch, asset_id)
+            ).fetchone()
             jobs = conn.execute(
-                """SELECT j.*, d.device, d.dept, d.floor, d.serial
+                """SELECT j.*, d.device, d.dept, d.floor, d.serial, d.model, d.mfr
                 FROM ppm_jobs j LEFT JOIN devices d ON d.branch=j.branch AND d.asset_id=j.asset_id
                 WHERE j.branch=? AND j.asset_id=? ORDER BY j.plan_year, j.scheduled_month""",
                 (branch, asset_id),
             ).fetchall()
-        if not jobs:
-            self._respond(404, _page("PPM schedule not found", "<h1>No scheduled PPM visits found for this device.</h1>"))
+            events = conn.execute(
+                "SELECT * FROM events WHERE branch=? AND asset_id=? ORDER BY event_date DESC, id DESC",
+                (branch, asset_id),
+            ).fetchall()
+            custom_fields = {
+                row["column_name"]: row["header"]
+                for row in conn.execute("SELECT column_name, header FROM device_custom_fields")
+            }
+            ppm_results = {
+                int(row["id"]): conn.execute(
+                    "SELECT item_label, result, notes FROM ppm_checklist_results WHERE job_id=? ORDER BY id",
+                    (row["id"],),
+                ).fetchall()
+                for row in jobs
+            }
+        if device is None:
+            self._respond(404, _page("Device not found", "<h1>Device record not found.</h1>"))
             return
-        first = jobs[0]
+
+        if not token:
+            token = base64.urlsafe_b64encode(
+                json.dumps([branch, asset_id], ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            ).decode("ascii").rstrip("=")
+        tabs = (("details", "Device"), ("ppm", "PPM"), ("history", "Maintenance history"))
         body = (
-            f"<h1>{_escape(first['device'] or 'Device')}</h1>"
-            f"<p class='muted'>{_escape(first['branch'])} · {_escape(first['dept'])} · "
-            f"Asset {_escape(first['asset_id'])}</p>"
-            "<h2>Scheduled PPM visits</h2>"
-        )
-        for job in jobs:
-            month_name = time.strftime("%B", time.strptime(str(job["scheduled_month"]), "%m"))
-            status = job["status"]
-            body += (
-                f"<div class='card'><strong>{_escape(month_name)} {_escape(job['plan_year'])}</strong>"
-                f"<p class='status'>{status}</p>"
-                + (
-                    f"<a href='/job?id={int(job['id'])}'>Open checklist</a>"
-                    if job["status"] != "Completed"
-                    else f"<span class='muted'>Completed {_escape(job['completed_at'])}</span>"
-                )
-                + "</div>"
+            f"<h1>{_escape(device['device'] or 'Device')}</h1>"
+            f"<p class='muted'>{_escape(branch)} · Asset {_escape(asset_id)}</p>"
+            "<nav aria-label='Device record tabs'>"
+            + "".join(
+                f"<a href='/device/{token}?tab={name}'"
+                f"{' aria-current=\"page\"' if tab == name else ''}>{label}</a>"
+                for name, label in tabs
             )
+            + "</nav>"
+        )
+        excluded = {"id", "source_hash", "created_at", "updated_at"}
+        if tab == "details":
+            values = [
+                (custom_fields.get(key, key.replace("_", " ").title()), device[key])
+                for key in device.keys()
+                if key not in excluded and device[key] not in (None, "")
+            ]
+            body += "<h2>Device details</h2><table>" + "".join(
+                f"<tr><th>{_escape(label)}</th><td>{_escape(value)}</td></tr>"
+                for label, value in values
+            ) + "</table>"
+        elif tab == "history":
+            body += "<h2>Maintenance history</h2>"
+            if not events:
+                body += "<p class='muted'>No maintenance events are recorded for this device.</p>"
+            for event in events:
+                values = [
+                    (key.replace("_", " ").title(), event[key])
+                    for key in event.keys()
+                    if key not in excluded and event[key] not in (None, "")
+                ]
+                body += "<section class='card'><table>" + "".join(
+                    f"<tr><th>{_escape(label)}</th><td>{_escape(value)}</td></tr>"
+                    for label, value in values
+                ) + "</table></section>"
+        else:
+            body += "<h2>Scheduled PPM visits</h2>"
+            if not jobs:
+                body += "<p class='muted'>No PPM visits are scheduled for this device.</p>"
+            for job in jobs:
+                month_name = time.strftime("%B", time.strptime(str(job["scheduled_month"]), "%m"))
+                values = (
+                    ("Schedule", f"{month_name} {job['plan_year']}"),
+                    ("Status", job["status"]),
+                    ("Risk level", job["risk_level"]),
+                    ("Interval (months)", job["interval_months"]),
+                    ("Assigned to", job["assigned_to"]),
+                    ("Findings", job["findings"]),
+                    ("Completed by", job["completed_by"]),
+                    ("Completed at", job["completed_at"]),
+                )
+                body += "<section class='card'><table>" + "".join(
+                    f"<tr><th>{_escape(label)}</th><td>{_escape(value)}</td></tr>"
+                    for label, value in values
+                    if value not in (None, "")
+                ) + "</table>"
+                if ppm_results[int(job["id"])]:
+                    body += "<h3>Checklist results</h3><table>"
+                    body += "".join(
+                        "<tr>"
+                        f"<th>{_escape(result['item_label'])}</th>"
+                        f"<td>{_escape(result['result'])}"
+                        f"{'<br>' + _escape(result['notes']) if result['notes'] else ''}</td></tr>"
+                        for result in ppm_results[int(job["id"])]
+                    )
+                    body += "</table>"
+                if job["status"] != "Completed":
+                    body += f"<p><a href='/job?id={int(job['id'])}'>Open checklist</a></p>"
+                body += "</section>"
         self._respond(200, _page("Device PPM schedule", body))
 
     def _job_page(self, job_id: int, csrf: str, username: str, error: str = "") -> None:
@@ -412,6 +493,19 @@ class MobilePPMAccess:
         self.server_thread: threading.Thread | None = None
         self.ngrok: subprocess.Popen | None = None
         self.public_url: str | None = None
+        self.stable_url = os.environ.get("NGROK_URL", "").strip().rstrip("/")
+        if self.stable_url:
+            parsed_url = urllib.parse.urlsplit(self.stable_url)
+            if (
+                parsed_url.scheme != "https"
+                or not parsed_url.netloc
+                or parsed_url.username
+                or parsed_url.password
+                or parsed_url.path
+                or parsed_url.query
+                or parsed_url.fragment
+            ):
+                raise ValueError("NGROK_URL must be an HTTPS origin, such as https://your-domain.ngrok-free.app.")
 
     @property
     def running(self) -> bool:
@@ -436,9 +530,13 @@ class MobilePPMAccess:
         server = self.server
         assert server is not None
         port = server.server_address[1]
+        command = [executable, "http"]
+        if self.stable_url:
+            command.append(f"--url={self.stable_url}")
+        command.append(f"127.0.0.1:{port}")
         try:
             self.ngrok = subprocess.Popen(
-                [executable, "http", f"127.0.0.1:{port}"],
+                command,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
@@ -470,10 +568,22 @@ class MobilePPMAccess:
             raise RuntimeError("Start the ngrok tunnel before generating a phone QR code.")
         if branch not in BRANCHES or not asset_id:
             raise ValueError("A valid branch and asset ID are required for a device link.")
-        token = base64.urlsafe_b64encode(
+        return f"{self.public_url}/device/{self._device_token(branch, asset_id)}"
+
+    def permanent_device_url(self, branch: str, asset_id: str) -> str:
+        if not self.stable_url:
+            raise RuntimeError(
+                "Set NGROK_URL to your reserved HTTPS ngrok domain, then restart the app to print permanent device QR codes."
+            )
+        if branch not in BRANCHES or not asset_id:
+            raise ValueError("A valid branch and asset ID are required for a device link.")
+        return f"{self.stable_url}/device/{self._device_token(branch, asset_id)}"
+
+    @staticmethod
+    def _device_token(branch: str, asset_id: str) -> str:
+        return base64.urlsafe_b64encode(
             json.dumps([branch, asset_id], ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         ).decode("ascii").rstrip("=")
-        return f"{self.public_url}/device/{token}"
 
     def stop(self) -> None:
         process, self.ngrok = self.ngrok, None

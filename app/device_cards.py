@@ -15,13 +15,11 @@ def _escape(value: object) -> str:
 
 
 def _qr_data(row, mobile_access: MobilePPMAccess | None) -> str:
-    if mobile_access is not None and mobile_access.public_url:
-        try:
-            payload = mobile_access.device_url(row["branch"], row["asset_id"])
-        except (RuntimeError, ValueError):
-            payload = ""
-    else:
-        payload = ""
+    payload = (
+        mobile_access.permanent_device_url(row["branch"], row["asset_id"])
+        if mobile_access is not None
+        else ""
+    )
     if not payload:
         branch = str(row["branch"]).upper()
         payload = "\n".join(

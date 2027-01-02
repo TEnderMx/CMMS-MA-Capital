@@ -59,7 +59,7 @@ def configure_theme() -> None:
     ``ctk.CTkButton(...)`` / ``ctk.CTkFrame(...)`` calls in the tabs already
     come out flat, neutral and consistent.
     """
-    ctk.set_appearance_mode("light")
+    ctk.set_appearance_mode("dark")
     ctk.set_default_color_theme("blue")  # loads every key; we override below
     c = COLORS
 

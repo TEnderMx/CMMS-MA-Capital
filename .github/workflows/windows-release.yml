@@ -39,6 +39,7 @@ jobs:
           python -m PyInstaller --noconfirm --clean --windowed
           --name "Biomedical Suite"
           --icon "app\biomedical_suite.ico"
+          --add-data "app\biomedical_suite.ico;app"
           --collect-all customtkinter
           --collect-all qrcode
           main.py

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import http.client
+import os
 import re
 import tempfile
 import unittest
@@ -211,6 +212,18 @@ class MobilePPMTests(unittest.TestCase):
             set_admin_password(conn, "separate admin password")
             conn.commit()
             apply_ppm_import(conn, self.workbook, "Capital")
+            repo = ToolkitRepository(conn)
+            repo.add_event(
+                {
+                    "branch": "Capital",
+                    "asset_id": "CA-ICU-MON-001",
+                    "event_date": "2030-01-15",
+                    "event_type": "Repair",
+                    "issue": "Loose power cable",
+                    "status": "Resolved",
+                }
+            )
+            conn.commit()
         self.access = MobilePPMAccess(self.db)
         base = self.access.start_local()
         self.host = base.removeprefix("http://127.0.0.1:")
@@ -289,7 +302,28 @@ class MobilePPMTests(unittest.TestCase):
         )
         self.assertEqual(response.status, 200)
         self.assertIn("January 2030", device_page)
+        self.assertIn("Maintenance history", device_page)
+        self.assertIn("?tab=details", device_page)
         job_id = int(re.search(r"/job\?id=(\d+)", device_page).group(1))
+
+        response, device_details = self._request(
+            "GET",
+            "/device?branch=Capital&asset_id=CA-ICU-MON-001&tab=details",
+            headers={"Cookie": session_cookie},
+        )
+        self.assertEqual(response.status, 200)
+        self.assertIn("Device details", device_details)
+        self.assertIn("Monitor", device_details)
+        self.assertIn("SER-100", device_details)
+
+        response, history = self._request(
+            "GET",
+            "/device?branch=Capital&asset_id=CA-ICU-MON-001&tab=history",
+            headers={"Cookie": session_cookie},
+        )
+        self.assertEqual(response.status, 200)
+        self.assertIn("Loose power cable", history)
+        self.assertIn("2030-01-15", history)
 
         self.access.public_url = "https://ppm.example"
         qr_url = self.access.device_url("Capital", "CA-ICU-MON-001")
@@ -301,6 +335,7 @@ class MobilePPMTests(unittest.TestCase):
         )
         self.assertEqual(response.status, 200)
         self.assertIn("CA-ICU-MON-001", tokenized_page)
+        self.assertIn("January 2030", tokenized_page)
 
         response, checklist = self._request(
             "GET", f"/job?id={job_id}", headers={"Cookie": session_cookie}
@@ -364,6 +399,17 @@ class MobilePPMTests(unittest.TestCase):
         response, _ = self._request("GET", "/", headers={"Cookie": session_cookie})
         self.assertEqual(response.status, 303)
         self.assertTrue(response.getheader("Location", "").startswith("/login"))
+
+    def test_permanent_device_url_requires_and_uses_reserved_domain(self) -> None:
+        with patch.dict(os.environ, {"NGROK_URL": ""}):
+            access = MobilePPMAccess(self.db)
+        with self.assertRaisesRegex(RuntimeError, "NGROK_URL"):
+            access.permanent_device_url("Capital", "CA-ICU-MON-001")
+
+        with patch.dict(os.environ, {"NGROK_URL": "https://ppm.example"}):
+            access = MobilePPMAccess(self.db)
+        url = access.permanent_device_url("Capital", "CA-ICU-MON-001")
+        self.assertTrue(url.startswith("https://ppm.example/device/"))
 
     def test_ngrok_launch_error_stops_local_server(self) -> None:
         with (
