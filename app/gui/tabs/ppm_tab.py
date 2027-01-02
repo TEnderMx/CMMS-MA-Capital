@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import os
 import sqlite3
-import threading
 import tkinter.filedialog as fd
 import tkinter.messagebox as mb
 from datetime import date
@@ -49,25 +48,15 @@ class PPMTab:
         visits_page = self.pages.add("Visits")
         checklist_page = self.pages.add("Checklist setup")
 
-        heading = ctk.CTkFrame(visits_page, fg_color="transparent")
-        heading.pack(fill="x", padx=8, pady=(8, 3))
-        self.phone_status = ctk.CTkLabel(heading, text="Phone access off", text_color=COLORS["muted_text"])
-        self.phone_status.pack(side="left")
-
         actions = ctk.CTkFrame(visits_page, fg_color="transparent")
         actions.pack(fill="x", padx=6, pady=3)
-        ctk.CTkButton(actions, text="Import plan", command=self._import, width=110).pack(side="left", padx=3)
         ctk.CTkButton(actions, text="Print monthly checklist", command=self._print_monthly, width=160, **GHOST).pack(side="left", padx=3)
         ctk.CTkButton(actions, text="Manage QR users", command=self._manage_ppm_users, width=130, **GHOST).pack(side="left", padx=3)
-        ctk.CTkButton(actions, text="Start phone access", command=self._start_phone_access, width=145).pack(side="left", padx=3)
-        ctk.CTkButton(actions, text="Stop", command=self._stop_phone_access, width=70, **GHOST).pack(side="left", padx=3)
         ctk.CTkButton(actions, text="Complete visit", command=self._complete_selected, width=125).pack(side="right", padx=3)
         ctk.CTkButton(actions, text="Device QR", command=self._show_qr, width=100, **GHOST).pack(side="right", padx=3)
 
         controls = ctk.CTkFrame(visits_page, fg_color="transparent")
         controls.pack(fill="x", padx=4, pady=4)
-        self.branch = labeled_combo(controls, "Branch", ["All", *BRANCHES], 115)
-        self.branch.master.pack_forget()
         self.year = labeled_entry(controls, "Year", 80)
         self.year.insert(0, str(date.today().year))
         self.month = labeled_combo(controls, "Month", ["All", *MONTH_NAMES], 90)
@@ -95,8 +84,8 @@ class PPMTab:
         self._refresh_checklist()
         self.refresh()
 
-    def _import(self) -> None:
-        if not self.authorize():
+    def _import(self, *, authorized: bool = False) -> None:
+        if not authorized and not self.authorize():
             return
         path = fd.askopenfilename(
             parent=self.ctx.root,
@@ -106,15 +95,9 @@ class PPMTab:
         if not path:
             return
         branch = self.ctx.branch
-        if not branch:
-            branch_dialog = ctk.CTkInputDialog(
-                text="Enter target branch (Capital):",
-                title="Select PPM plan branch",
-            )
-            branch = branch_dialog.get_input()
         if not branch or branch.strip() not in BRANCHES:
             if branch:
-                mb.showerror("PPM import", "Select the Capital branch.", parent=self.ctx.root)
+                mb.showerror("PPM import", "The configured branch is invalid.", parent=self.ctx.root)
             return
         try:
             preview = preview_ppm_import(self.ctx.repo.conn, Path(path), branch.strip())
@@ -128,7 +111,6 @@ class PPMTab:
             )
             self.year.delete(0, "end")
             self.year.insert(0, str(result.year))
-            self.branch.set(result.branch)
             self.ctx.refresh_all()
             mb.showinfo(
                 "PPM plan imported",
@@ -244,46 +226,6 @@ class PPMTab:
         ctk.CTkButton(actions, text="Add user", command=create_user).pack(side="left")
         ctk.CTkButton(actions, text="Disable selected", command=disable_user, **DANGER_GHOST).pack(side="left", padx=8)
         refresh_users()
-
-    def _start_phone_access(self) -> None:
-        if not self.authorize():
-            return
-        if self.mobile_access.running:
-            mb.showinfo("Phone PPM", f"Phone access is running at {self.mobile_access.public_url}", parent=self.ctx.root)
-            return
-        if not mb.askyesno(
-            "Start remote phone PPM",
-            "This starts a temporary HTTPS ngrok tunnel to this computer's PPM checklist. "
-            "Anyone with the URL can reach the sign-in page; the app's admin password is required to view or update records. "
-            "Stop phone access when finished. Continue?",
-            parent=self.ctx.root,
-        ):
-            return
-
-        self.phone_status.configure(text="Starting phone access…")
-
-        def start() -> None:
-            error = None
-            try:
-                self.mobile_access.start_ngrok()
-            except Exception as exc:
-                error = exc
-            self.ctx.root.after(0, lambda: self._phone_started(error))
-
-        threading.Thread(target=start, daemon=True).start()
-
-    def _phone_started(self, error: Exception | None) -> None:
-        if error:
-            self.phone_status.configure(text="Phone access off")
-            mb.showerror("Phone PPM unavailable", str(error), parent=self.ctx.root)
-            return
-        self.phone_status.configure(text=f"Phone access on · {self.mobile_access.public_url}")
-        self._show_qr()
-
-    def _stop_phone_access(self) -> None:
-        self.mobile_access.stop()
-        self.qr_photo = None
-        self.phone_status.configure(text="Phone access off")
 
     def _selected(self):
         selected = self.tree.selection()

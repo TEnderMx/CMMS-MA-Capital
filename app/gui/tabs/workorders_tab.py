@@ -6,7 +6,6 @@ import tkinter.messagebox as mb
 
 import customtkinter as ctk
 
-from app.config import BRANCHES
 from app.gui.tabs.context import AppContext
 from app.gui.theme import GHOST
 from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree, form_row
@@ -17,7 +16,6 @@ class WorkOrdersTab:
         self.ctx = ctx
         form = form_row(parent)
         form.pack(fill="x", padx=8, pady=8)
-        self.branch = labeled_combo(form, "Branch", list(BRANCHES), 120)
         self.asset = labeled_entry(form, "Asset ID", 140)
         self.priority = labeled_combo(form, "Priority", ["Low", "Medium", "High", "Urgent"], 120)
         self.title = labeled_entry(form, "Title", 220)
@@ -50,7 +48,7 @@ class WorkOrdersTab:
         try:
             self.ctx.service.create_work_order(
                 {
-                    "branch": self.branch.get(),
+                    "branch": self.ctx.branch,
                     "asset_id": self.asset.get().strip(),
                     "title": self.title.get().strip(),
                     "priority": self.priority.get(),

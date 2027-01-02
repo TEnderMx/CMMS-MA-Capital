@@ -2,9 +2,8 @@ from __future__ import annotations
 
 import customtkinter as ctk
 
-from app.config import BRANCHES
 from app.gui.tabs.context import AppContext
-from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree, form_row
+from app.gui.ui_helpers import labeled_entry, make_tree, form_row
 from app.kpi import pm_status
 from app.repositories import QueryFilters
 
@@ -14,8 +13,6 @@ class LookupTab:
         self.ctx = ctx
         top = form_row(parent)
         top.pack(fill="x", padx=8, pady=8)
-        self.branch = labeled_combo(top, "Branch", list(BRANCHES), 120)
-        self.branch.master.pack_forget()
         self.asset = labeled_entry(top, "Device / S/N / Code", 260)
         self.asset.bind("<Return>", lambda _event: self.refresh())
         ctk.CTkButton(top, text="Find device", command=self.refresh).pack(side="left", padx=8)

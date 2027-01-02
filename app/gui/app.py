@@ -11,7 +11,7 @@ import threading
 import customtkinter as ctk
 
 from app.admin_auth import has_admin_password, set_admin_password, verify_admin_password
-from app.config import APP_TITLE, BRANCHES, DB_PATH
+from app.config import APP_TITLE, BRANCHES, DB_PATH, NAVIGATION_VISIBILITY_PATH
 from app.database import get_connection, initialize_database
 from app.excel_import import ExcelImportError, apply_import, preview_import, workbook_sheets
 from app.gui.tabs import (
@@ -27,11 +27,13 @@ from app.gui.tabs import (
     PPMTab,
     ReportsTab,
     RequestsTab,
+    SettingsTab,
     VendorsTab,
     WorkOrdersTab,
 )
 from app.gui.tabs.context import AppContext
 from app.gui.theme import COLORS, FONT, configure_theme
+from app.gui.navigation_settings import load_tab_visibility, save_tab_visibility
 from app.gui.ui_helpers import apply_tree_theme
 from app.mobile_ppm import MobilePPMAccess
 from app.repositories import ToolkitRepository
@@ -84,20 +86,23 @@ PAGE_TITLES = {
     "GAHAR compliance": "GAHAR compliance",
     "Reports": "Reports",
     "Inventory": "Device inventory",
+    "Settings": "Settings",
 }
 
 
-def _password_dialog(root: ctk.CTk, title: str, prompt: str) -> str | None:
+def _password_dialog(root: ctk.CTk, title: str, prompt: str, *, mask: bool = False) -> str | None:
     dialog = ctk.CTkInputDialog(text=prompt, title=title)
+    if mask:
+        dialog._entry.configure(show="*")
     value = dialog.get_input()
     return value if value else None
 
 
 def _setup_password(root: ctk.CTk, conn) -> bool:
-    first = _password_dialog(root, "Create admin password", "Create an admin password (minimum 8 characters):")
+    first = _password_dialog(root, "Create admin password", "Create an admin password (minimum 8 characters):", mask=True)
     if not first:
         return False
-    second = _password_dialog(root, "Confirm admin password", "Re-enter the admin password:")
+    second = _password_dialog(root, "Confirm admin password", "Re-enter the admin password:", mask=True)
     if first != second:
         mb.showerror("Admin password", "The passwords did not match.", parent=root)
         return False
@@ -114,22 +119,22 @@ def _setup_password(root: ctk.CTk, conn) -> bool:
 def _authorize(root: ctk.CTk, conn) -> bool:
     if not has_admin_password(conn):
         return _setup_password(root, conn)
-    password = _password_dialog(root, "Admin authorization", "Enter the admin password:")
+    password = _password_dialog(root, "Admin authorization", "Enter the admin password:", mask=True)
     if not password or not verify_admin_password(conn, password):
         mb.showerror("Access denied", "Incorrect admin password.", parent=root)
         return False
     return True
 
 
-def _change_password(root: ctk.CTk, conn) -> None:
-    if not _authorize(root, conn):
+def _change_password(root: ctk.CTk, conn, *, authorized: bool = False) -> None:
+    if not authorized and not _authorize(root, conn):
         return
     if _setup_password(root, conn):
         mb.showinfo("Admin password", "Admin password updated.", parent=root)
 
 
-def _import_excel(root: ctk.CTk, conn, ctx: AppContext) -> None:
-    if not _authorize(root, conn):
+def _import_excel(root: ctk.CTk, conn, ctx: AppContext, *, authorized: bool = False) -> None:
+    if not authorized and not _authorize(root, conn):
         return
     filename = fd.askopenfilename(
         parent=root,
@@ -274,33 +279,6 @@ def launch_app() -> None:
         anchor="w",
     ).pack(anchor="w")
 
-    branch_label = ctk.CTkLabel(
-        sidebar,
-        text="Branch",
-        font=ctk.CTkFont(family=FONT, size=11),
-        text_color=COLORS["muted_text"],
-        anchor="w",
-    )
-    branch_label.pack(fill="x", padx=22, pady=(0, 4))
-    branch_box = ctk.CTkComboBox(
-        sidebar,
-        values=list(BRANCHES),
-        width=194,
-        height=34,
-        corner_radius=8,
-        border_width=1,
-        border_color=COLORS["border"],
-        fg_color=COLORS["surface"],
-        button_color=COLORS["surface_alt"],
-        text_color=COLORS["text"],
-        dropdown_fg_color=COLORS["surface"],
-        dropdown_text_color=COLORS["text"],
-        font=ctk.CTkFont(family=FONT, size=12),
-        state="readonly",
-    )
-    branch_box.set(BRANCHES[0])
-    branch_box.pack(padx=18, fill="x", pady=(0, 12))
-
     nav = ctk.CTkScrollableFrame(
         sidebar,
         fg_color="transparent",
@@ -331,59 +309,62 @@ def launch_app() -> None:
     page_frames: dict[str, ctk.CTkFrame] = {}
     page_buttons: dict[str, ctk.CTkButton] = {}
     page_instances = {}
+    tab_names = [name for _section, items in NAVIGATION for name, _cls in items]
+    tab_visibility = load_tab_visibility(NAVIGATION_VISIBILITY_PATH, tab_names)
+    nav_sections: list[tuple[ctk.CTkFrame, list[str]]] = []
     current_page = ""
 
-    def _set_branch_box(box, selected: str, filter_field: bool = False) -> None:
-        if not box:
-            return
+    def _apply_tab_visibility() -> None:
+        for section_frame, names in nav_sections:
+            section_frame.pack_forget()
+            for name in names:
+                button = page_buttons[name]
+                button.pack_forget()
+                if tab_visibility.get(name, True):
+                    button.pack(fill="x", padx=(0, 6), pady=1)
+            if any(tab_visibility.get(name, True) for name in names):
+                section_frame.pack(fill="x")
+
+    def _save_tab_visibility(name: str, visible: bool) -> None:
         try:
-            choices = list(box.cget("values"))
-        except (AttributeError, TypeError):
+            save_tab_visibility(
+                NAVIGATION_VISIBILITY_PATH,
+                {**tab_visibility, name: visible},
+            )
+        except OSError as exc:
+            mb.showerror("Navigation settings", str(exc), parent=root)
             return
-        if filter_field:
-            candidates = [selected, "All branches", "All", "Group-wide"]
-        else:
-            candidates = [selected, BRANCHES[0]]
-        value = next((choice for choice in candidates if choice in choices), None)
-        if value:
-            box.set(value)
+        tab_visibility[name] = visible
+        _apply_tab_visibility()
 
-    def _apply_branch() -> None:
-        ctx.branch = branch_box.get()
-        for name, page in page_instances.items():
-            filter_names = {
-                "Inventory": ("f_branch",),
-                "Log event": (),
-                "Requests": (),
-                "Work orders": (),
-                "History": ("branch",),
-                "Pending actions": ("branch",),
-                "PPM schedule": ("branch",),
-                "Device lookup": ("branch",),
-                "ID cards": ("branch",),
-                "GAHAR compliance": ("branch",),
-                "Reports": ("branch",),
-                "Overview": ("branch",),
-            }
-            for attr in filter_names.get(name, ()):
-                _set_branch_box(getattr(page, attr, None), ctx.branch, True)
-            for attr in ("branch", "a_branch"):
-                if attr not in filter_names.get(name, ()) and hasattr(page, attr):
-                    _set_branch_box(getattr(page, attr), ctx.branch)
-            if name == "Cost reduction":
-                _set_branch_box(getattr(page, "log_branch", None), ctx.branch, True)
-        ctx.refresh_all()
-
-    branch_box.configure(command=lambda _value: _apply_branch())
+    def _import_ppm_plan() -> None:
+        navigate("PPM schedule")
+        page_instances["PPM schedule"]._import(authorized=True)
 
     def navigate(name: str) -> None:
         nonlocal current_page
+        if name == "Settings" and not _authorize(root, conn):
+            return
         if current_page in page_frames:
             page_frames[current_page].pack_forget()
         if name not in page_instances:
-            cls = next(cls for _section, items in NAVIGATION for label_, cls in items if label_ == name)
             frame = ctk.CTkFrame(page_host, fg_color="transparent", corner_radius=0)
-            if cls is PPMTab:
+            cls = SettingsTab if name == "Settings" else next(
+                cls for _section, items in NAVIGATION for label_, cls in items if label_ == name
+            )
+            if cls is SettingsTab:
+                page = cls(
+                    frame,
+                    mobile_access=mobile_access,
+                    navigation=NAVIGATION,
+                    visibility=tab_visibility,
+                    on_visibility_change=_save_tab_visibility,
+                    on_import_inventory=lambda: _import_excel(root, conn, ctx, authorized=True),
+                    on_import_ppm=_import_ppm_plan,
+                    on_change_password=lambda: _change_password(root, conn, authorized=True),
+                    on_check_updates=lambda button: _check_for_updates(root, button, on_close),
+                )
+            elif cls is PPMTab:
                 page = cls(
                     frame,
                     ctx,
@@ -392,13 +373,14 @@ def launch_app() -> None:
                 )
             elif cls is CardsTab:
                 page = cls(frame, ctx, mobile_access=mobile_access)
+            elif cls is InventoryTab:
+                page = cls(frame, ctx, mobile_access=mobile_access)
             else:
                 page = cls(frame, ctx)
             page_frames[name] = frame
             page_instances[name] = page
-            ctx.tabs.append(page)
-            ctx.branch = branch_box.get()
-            _apply_branch()
+            if cls is not SettingsTab:
+                ctx.tabs.append(page)
         page_frames[name].pack(fill="both", expand=True)
         current_page = name
         title.configure(text=PAGE_TITLES.get(name, name))
@@ -411,17 +393,20 @@ def launch_app() -> None:
             )
 
     for section, entries in NAVIGATION:
+        section_frame = ctk.CTkFrame(nav, fg_color="transparent")
+        nav_sections.append((section_frame, [name for name, _cls in entries]))
         if section:
             ctk.CTkLabel(
-                nav,
+                section_frame,
                 text=section.upper(),
                 font=ctk.CTkFont(family=FONT, size=10, weight="bold"),
                 text_color=COLORS["muted_text"],
                 anchor="w",
             ).pack(anchor="w", padx=12, pady=(14, 3))
+        section_frame.pack(fill="x")
         for name, _cls in entries:
             button = ctk.CTkButton(
-                nav,
+                section_frame,
                 text=name,
                 anchor="w",
                 height=32,
@@ -434,29 +419,14 @@ def launch_app() -> None:
             )
             button.pack(fill="x", padx=(0, 6), pady=1)
             page_buttons[name] = button
+    _apply_tab_visibility()
 
     footer = ctk.CTkFrame(sidebar, fg_color="transparent")
     footer.pack(fill="x", padx=12, pady=(8, 14))
     ctk.CTkFrame(footer, height=1, fg_color=COLORS["border"]).pack(fill="x", pady=(0, 6))
-    for label, command in (
-        ("Import from Excel", lambda: _import_excel(root, conn, ctx)),
-        ("Admin password", lambda: _change_password(root, conn)),
-    ):
-        ctk.CTkButton(
-            footer,
-            text=label,
-            anchor="w",
-            height=30,
-            corner_radius=7,
-            fg_color="transparent",
-            hover_color=COLORS["surface_alt"],
-            text_color=COLORS["muted_text"],
-            font=ctk.CTkFont(family=FONT, size=11),
-            command=command,
-        ).pack(fill="x")
-    update_button = ctk.CTkButton(
+    ctk.CTkButton(
         footer,
-        text="Check for updates",
+        text="Settings",
         anchor="w",
         height=30,
         corner_radius=7,
@@ -464,9 +434,8 @@ def launch_app() -> None:
         hover_color=COLORS["surface_alt"],
         text_color=COLORS["muted_text"],
         font=ctk.CTkFont(family=FONT, size=11),
-        command=lambda: _check_for_updates(root, update_button, on_close),
-    )
-    update_button.pack(fill="x")
+        command=lambda: navigate("Settings"),
+    ).pack(fill="x")
     mode_switch = ctk.CTkSwitch(
         footer,
         text="Dark mode",

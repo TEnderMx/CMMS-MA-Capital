@@ -1,22 +1,31 @@
 from __future__ import annotations
 
 import tkinter.messagebox as mb
+import webbrowser
 
 import customtkinter as ctk
+import qrcode
+from PIL import ImageTk
 
-from app.config import BRANCHES
 from app.gui.tabs.context import AppContext
-from app.gui.theme import GHOST
+from app.gui.theme import COLORS, GHOST
 from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree, form_row
+from app.mobile_ppm import MobilePPMAccess
 from app.repositories import QueryFilters
 
 
 class InventoryTab:
-    def __init__(self, parent: ctk.CTkFrame, ctx: AppContext):
+    def __init__(
+        self,
+        parent: ctk.CTkFrame,
+        ctx: AppContext,
+        mobile_access: MobilePPMAccess | None = None,
+    ):
         self.ctx = ctx
+        self.mobile_access = mobile_access
+        self.qr_photo = None
         form = form_row(parent)
         form.pack(fill="x", padx=8, pady=8)
-        self.branch = labeled_combo(form, "Branch", list(BRANCHES), 120)
         self.asset = labeled_entry(form, "Asset ID", 140)
         self.device = labeled_entry(form, "Device", 220)
         self.dept = labeled_entry(form, "Department", 140)
@@ -31,10 +40,9 @@ class InventoryTab:
         filters = form_row(parent)
         filters.pack(fill="x", padx=8)
         self.search = labeled_entry(filters, "Search", 220)
-        self.f_branch = labeled_combo(filters, "Branch Filter", ["All", *BRANCHES], 140)
-        self.f_branch.master.pack_forget()
         self.f_status = labeled_combo(filters, "Status Filter", ["All", "Active", "Out of Service", "Under Repair", "Retired"], 160)
         ctk.CTkButton(filters, text="Apply", command=self.refresh, **GHOST).pack(side="left", padx=8)
+        ctk.CTkButton(filters, text="Device QR", command=self._show_qr, **GHOST).pack(side="left", padx=4)
 
         self.count = ctk.CTkLabel(parent, text="0 devices shown")
         self.count.pack(anchor="w", padx=12, pady=2)
@@ -44,7 +52,7 @@ class InventoryTab:
     def _add(self) -> None:
         try:
             payload = {
-                "branch": self.branch.get(),
+                "branch": self.ctx.branch,
                 "asset_id": self.asset.get().strip(),
                 "device": self.device.get().strip(),
                 "dept": self.dept.get().strip(),
@@ -60,6 +68,58 @@ class InventoryTab:
             self.ctx.refresh_all()
         except Exception as exc:
             mb.showerror("Error", str(exc))
+
+    def _show_qr(self) -> None:
+        selection = self.tree.selection()
+        if not selection:
+            mb.showinfo("Device QR", "Select a device first.", parent=self.ctx.root)
+            return
+        values = self.tree.item(selection[0], "values")
+        branch, asset_id, device = values[:3]
+        if self.mobile_access is None:
+            mb.showerror("Device QR", "Phone access is unavailable.", parent=self.ctx.root)
+            return
+        try:
+            url = self.mobile_access.permanent_device_url(branch, asset_id)
+        except (RuntimeError, ValueError) as exc:
+            mb.showerror("Device QR", str(exc), parent=self.ctx.root)
+            return
+        self.qr_photo = ImageTk.PhotoImage(qrcode.make(url).resize((260, 260)))
+        dialog = ctk.CTkToplevel(self.ctx.root)
+        dialog.title("Device QR link")
+        dialog.geometry("360x455")
+        dialog.transient(self.ctx.root)
+        ctk.CTkLabel(
+            dialog,
+            text=f"{device} · {asset_id}",
+            wraplength=320,
+        ).pack(padx=12, pady=(14, 4))
+        ctk.CTkLabel(
+            dialog,
+            text="Scan to open this device’s PPM visits",
+            text_color=COLORS["muted_text"],
+        ).pack(pady=2)
+        ctk.CTkLabel(dialog, image=self.qr_photo, text="").pack(pady=8)
+        ctk.CTkLabel(dialog, text=url, wraplength=320).pack(padx=12, pady=(0, 8))
+        actions = ctk.CTkFrame(dialog, fg_color="transparent")
+        actions.pack()
+        ctk.CTkButton(
+            actions,
+            text="Copy link",
+            command=lambda: self._copy_url(url, dialog),
+        ).pack(side="left", padx=4)
+        ctk.CTkButton(
+            actions,
+            text="Open link",
+            command=lambda: webbrowser.open(url),
+            **GHOST,
+        ).pack(side="left", padx=4)
+
+    @staticmethod
+    def _copy_url(url: str, dialog: ctk.CTkToplevel) -> None:
+        dialog.clipboard_clear()
+        dialog.clipboard_append(url)
+        mb.showinfo("Device QR link", "Link copied.", parent=dialog)
 
     def refresh(self) -> None:
         custom_fields = self.ctx.repo.conn.execute(

@@ -4,7 +4,6 @@ import tkinter.messagebox as mb
 
 import customtkinter as ctk
 
-from app.config import BRANCHES
 from app.gui.tabs.context import AppContext
 from app.gui.theme import GHOST
 from app.gui.ui_helpers import labeled_combo, make_tree, form_row
@@ -19,8 +18,6 @@ class PendingTab:
         self.ctx = ctx
         f = form_row(parent)
         f.pack(fill="x", padx=8, pady=8)
-        self.branch = labeled_combo(f, "Branch", ["All", *BRANCHES], 120)
-        self.branch.master.pack_forget()
         self.status_filter = labeled_combo(f, "Status", ["All", *[s for s in self.STATUSES if s]], 220)
         ctk.CTkButton(f, text="Apply", command=self.refresh, **GHOST).pack(side="left", padx=8)
 

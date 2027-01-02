@@ -10,6 +10,7 @@ from .pending_tab import PendingTab
 from .ppm_tab import PPMTab
 from .reports_tab import ReportsTab
 from .requests_tab import RequestsTab
+from .settings_tab import SettingsTab
 from .vendors_tab import VendorsTab
 from .workorders_tab import WorkOrdersTab
 
@@ -28,4 +29,5 @@ __all__ = [
     "ReportsTab",
     "AnalysisTab",
     "CardsTab",
+    "SettingsTab",
 ]

@@ -401,15 +401,37 @@ class MobilePPMTests(unittest.TestCase):
         self.assertTrue(response.getheader("Location", "").startswith("/login"))
 
     def test_permanent_device_url_requires_and_uses_reserved_domain(self) -> None:
+        config_path = self.root / "ngrok_url.txt"
         with patch.dict(os.environ, {"NGROK_URL": ""}):
-            access = MobilePPMAccess(self.db)
+            access = MobilePPMAccess(self.db, config_path)
         with self.assertRaisesRegex(RuntimeError, "NGROK_URL"):
             access.permanent_device_url("Capital", "CA-ICU-MON-001")
 
         with patch.dict(os.environ, {"NGROK_URL": "https://ppm.example"}):
-            access = MobilePPMAccess(self.db)
+            access = MobilePPMAccess(self.db, config_path)
         url = access.permanent_device_url("Capital", "CA-ICU-MON-001")
         self.assertTrue(url.startswith("https://ppm.example/device/"))
+
+    def test_reserved_ngrok_domain_is_validated_and_persisted_locally(self) -> None:
+        config_path = self.root / "settings" / "ngrok_url.txt"
+        access = MobilePPMAccess(self.db, config_path)
+        saved = access.set_stable_url("https://ppm.example/")
+        self.assertEqual(saved, "https://ppm.example")
+        self.assertEqual(config_path.read_text(encoding="utf-8"), saved)
+        reopened = MobilePPMAccess(self.db, config_path)
+        self.assertEqual(reopened.stable_url, saved)
+        self.assertIn("/device/", reopened.permanent_device_url("Capital", "CA-ICU-MON-001"))
+        for invalid in (
+            "http://ppm.example",
+            "https://ppm.example/path",
+            "https://user:pass@ppm.example",
+            "https://127.0.0.1",
+            "https://ppm.example:8443",
+            "https://ppm.example?next=elsewhere",
+        ):
+            with self.subTest(url=invalid), self.assertRaises(ValueError):
+                access.set_stable_url(invalid)
+        self.assertEqual(config_path.read_text(encoding="utf-8"), saved)
 
     def test_ngrok_launch_error_stops_local_server(self) -> None:
         with (

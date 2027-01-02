@@ -5,7 +5,6 @@ import tkinter.messagebox as mb
 
 import customtkinter as ctk
 
-from app.config import BRANCHES
 from app.gui.tabs.context import AppContext
 from app.gui.theme import GHOST
 from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree, form_row
@@ -16,7 +15,6 @@ class RequestsTab:
         self.ctx = ctx
         form = form_row(parent)
         form.pack(fill="x", padx=8, pady=8)
-        self.branch = labeled_combo(form, "Branch", list(BRANCHES), 120)
         self.device = labeled_entry(form, "Device / Asset", 180)
         self.dept = labeled_entry(form, "Department", 140)
         self.priority = labeled_combo(form, "Priority", ["Low", "Medium", "High", "Urgent"], 120)
@@ -42,7 +40,7 @@ class RequestsTab:
         try:
             self.ctx.repo.add_request(
                 {
-                    "branch": self.branch.get(),
+                    "branch": self.ctx.branch,
                     "device": self.device.get().strip(),
                     "dept": self.dept.get().strip(),
                     "priority": self.priority.get(),

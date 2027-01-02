@@ -10,7 +10,6 @@ import customtkinter as ctk
 import tkinter.messagebox as mb
 
 from app.device_cards import render_device_cards
-from app.config import BRANCHES
 from app.gui.tabs.context import AppContext
 from app.gui.theme import GHOST
 from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree, form_row
@@ -30,8 +29,6 @@ class CardsTab:
         top = form_row(parent)
         top.pack(fill="x", padx=8, pady=8)
         self.search = labeled_entry(top, "Search", 220)
-        self.branch = labeled_combo(top, "Branch", ["All", *BRANCHES], 120)
-        self.branch.master.pack_forget()
         self.dept = labeled_entry(top, "Department", 150)
         self.crit = labeled_combo(top, "Critical Alarm", ["All", "Y"], 120)
         ctk.CTkButton(top, text="Filter", command=self.refresh, **GHOST).pack(side="left", padx=8)

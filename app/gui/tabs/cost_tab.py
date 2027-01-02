@@ -5,7 +5,6 @@ from datetime import date
 
 import customtkinter as ctk
 
-from app.config import BRANCHES
 from app.gui.tabs.context import AppContext
 from app.gui.theme import DANGER_GHOST, GHOST
 from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree, form_row
@@ -23,7 +22,6 @@ class CostTab:
         form.pack(fill="x", padx=8, pady=8)
         self.log_date = labeled_entry(form, "Date", 120)
         self.log_date.insert(0, date.today().isoformat())
-        self.log_branch = labeled_combo(form, "Branch", ["Group-wide", *BRANCHES], 120)
         self.log_action = labeled_entry(form, "Action", 320)
         self.log_saving = labeled_entry(form, "Est Saving (EGP/yr)", 150)
         ctk.CTkButton(form, text="Add", command=self._add).pack(side="left", padx=8)
@@ -37,7 +35,7 @@ class CostTab:
         self.ctx.repo.add_cost_reduction(
             {
                 "log_date": self.log_date.get().strip(),
-                "branch": "" if self.log_branch.get() == "Group-wide" else self.log_branch.get(),
+                "branch": self.ctx.branch,
                 "action": self.log_action.get().strip(),
                 "est_saving": self.log_saving.get().strip(),
             }

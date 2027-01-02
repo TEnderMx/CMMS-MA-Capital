@@ -14,6 +14,8 @@ else:
 DATA_DIR = DATA_DIR / "CapitalGroupBiomedicalToolkit"
 
 DB_PATH = DATA_DIR / "biomedical_toolkit.db"
+NGROK_URL_PATH = DATA_DIR / "ngrok_url.txt"
+NAVIGATION_VISIBILITY_PATH = DATA_DIR / "navigation_visibility.json"
 if getattr(sys, "frozen", False):
     LEGACY_DB_PATHS = (Path(sys.executable).resolve().parent / "biomedical_toolkit.db",)
 else:

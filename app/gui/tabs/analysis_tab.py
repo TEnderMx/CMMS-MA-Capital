@@ -4,7 +4,7 @@ from collections import Counter
 
 import customtkinter as ctk
 
-from app.config import BRANCHES, PENDING_TERMINAL
+from app.config import PENDING_TERMINAL
 from app.gui.tabs.context import AppContext
 from app.gui.theme import GHOST
 from app.gui.ui_helpers import labeled_combo, make_tree, form_row
@@ -16,8 +16,6 @@ class AnalysisTab:
         self.ctx = ctx
         top = form_row(parent)
         top.pack(fill="x", padx=8, pady=8)
-        self.branch = labeled_combo(top, "View", ["All branches", *BRANCHES], 180)
-        self.branch.master.pack_forget()
         ctk.CTkButton(top, text="Refresh", command=self.refresh, **GHOST).pack(side="left", padx=8)
         self.kpis = ctk.CTkLabel(parent, text="")
         self.kpis.pack(anchor="w", padx=10, pady=4)

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import customtkinter as ctk
 
-from app.config import BRANCHES
 from app.gui.tabs.context import AppContext
 from app.gui.theme import GHOST
 from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree, form_row
@@ -14,8 +13,6 @@ class HistoryTab:
         self.ctx = ctx
         f = form_row(parent)
         f.pack(fill="x", padx=8, pady=8)
-        self.branch = labeled_combo(f, "Branch", ["All", *BRANCHES], 120)
-        self.branch.master.pack_forget()
         self.from_date = labeled_entry(f, "From", 120)
         self.to_date = labeled_entry(f, "To", 120)
         self.type_filter = labeled_entry(f, "Event Type", 150)

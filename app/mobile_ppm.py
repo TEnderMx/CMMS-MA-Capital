@@ -4,7 +4,9 @@ import base64
 import html
 import http.cookies
 import json
+import ipaddress
 import os
+import re
 import sqlite3
 import shutil
 import subprocess
@@ -18,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from app.admin_auth import verify_ppm_user
-from app.config import BRANCHES
+from app.config import BRANCHES, NGROK_URL_PATH
 from app.database import get_connection
 from app.repositories import ToolkitRepository
 
@@ -487,25 +489,64 @@ class _PPMHandler(BaseHTTPRequestHandler):
 
 
 class MobilePPMAccess:
-    def __init__(self, db_path: Path):
+    def __init__(self, db_path: Path, config_path: Path = NGROK_URL_PATH):
         self.db_path = db_path
+        self.config_path = Path(config_path)
         self.server: _PPMServer | None = None
         self.server_thread: threading.Thread | None = None
         self.ngrok: subprocess.Popen | None = None
         self.public_url: str | None = None
-        self.stable_url = os.environ.get("NGROK_URL", "").strip().rstrip("/")
-        if self.stable_url:
-            parsed_url = urllib.parse.urlsplit(self.stable_url)
-            if (
-                parsed_url.scheme != "https"
-                or not parsed_url.netloc
-                or parsed_url.username
-                or parsed_url.password
-                or parsed_url.path
-                or parsed_url.query
-                or parsed_url.fragment
-            ):
-                raise ValueError("NGROK_URL must be an HTTPS origin, such as https://your-domain.ngrok-free.app.")
+        if self.config_path.exists():
+            self.stable_url = self.validate_stable_url(self.config_path.read_text(encoding="utf-8").strip())
+        else:
+            self.stable_url = self.validate_stable_url(os.environ.get("NGROK_URL", "").strip())
+
+    @staticmethod
+    def validate_stable_url(value: str) -> str:
+        stable_url = value.strip().rstrip("/")
+        if not stable_url:
+            return ""
+        parsed_url = urllib.parse.urlsplit(stable_url)
+        hostname = parsed_url.hostname or ""
+        try:
+            ipaddress.ip_address(hostname)
+            is_ip_address = True
+        except ValueError:
+            is_ip_address = False
+        if (
+            parsed_url.scheme != "https"
+            or not hostname
+            or "." not in hostname
+            or is_ip_address
+            or parsed_url.port is not None
+            or parsed_url.username
+            or parsed_url.password
+            or parsed_url.path
+            or parsed_url.query
+            or parsed_url.fragment
+            or parsed_url.netloc.lower() != hostname.lower()
+            or not re.fullmatch(r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}", hostname)
+        ):
+            raise ValueError(
+                "Enter a reserved HTTPS ngrok domain as an origin, such as "
+                "https://your-domain.ngrok-free.app (no path, port, or query)."
+            )
+        return f"https://{hostname.lower()}"
+
+    def set_stable_url(self, value: str) -> str:
+        stable_url = self.validate_stable_url(value)
+        self.config_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary_path = self.config_path.with_name(f".{self.config_path.name}.tmp")
+        try:
+            temporary_path.write_text(stable_url, encoding="utf-8")
+            if os.name != "nt":
+                temporary_path.chmod(0o600)
+            temporary_path.replace(self.config_path)
+        finally:
+            if temporary_path.exists():
+                temporary_path.unlink()
+        self.stable_url = stable_url
+        return stable_url
 
     @property
     def running(self) -> bool:
@@ -573,7 +614,8 @@ class MobilePPMAccess:
     def permanent_device_url(self, branch: str, asset_id: str) -> str:
         if not self.stable_url:
             raise RuntimeError(
-                "Set NGROK_URL to your reserved HTTPS ngrok domain, then restart the app to print permanent device QR codes."
+                "Configure a reserved HTTPS ngrok domain in Settings (or set NGROK_URL) "
+                "to create permanent device QR codes."
             )
         if branch not in BRANCHES or not asset_id:
             raise ValueError("A valid branch and asset ID are required for a device link.")

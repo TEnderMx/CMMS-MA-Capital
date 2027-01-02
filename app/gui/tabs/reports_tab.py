@@ -5,7 +5,6 @@ import tkinter.filedialog as fd
 
 import customtkinter as ctk
 
-from app.config import BRANCHES
 from app.gui.tabs.context import AppContext
 from app.gui.theme import GHOST
 from app.gui.ui_helpers import labeled_combo, labeled_entry, form_row
@@ -26,8 +25,6 @@ class ReportsTab:
         top = form_row(parent)
         top.pack(fill="x", padx=8, pady=8)
         self.r_type = labeled_combo(top, "Report Type", list(self.TYPES.keys()), 220)
-        self.branch = labeled_combo(top, "Branch", ["All branches", *BRANCHES], 140)
-        self.branch.master.pack_forget()
         self.from_date = labeled_entry(top, "From", 120)
         self.to_date = labeled_entry(top, "To", 120)
         self.asset = labeled_entry(top, "Asset ID", 150)

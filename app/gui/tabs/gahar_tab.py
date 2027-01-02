@@ -4,7 +4,6 @@ from datetime import date
 
 import customtkinter as ctk
 
-from app.config import BRANCHES
 from app.gui.tabs.context import AppContext
 from app.gui.theme import GHOST
 from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree, form_row
@@ -15,8 +14,6 @@ class GaharTab:
         self.ctx = ctx
         filt = form_row(parent)
         filt.pack(fill="x", padx=8, pady=8)
-        self.branch = labeled_combo(filt, "Branch", ["All", *BRANCHES], 120)
-        self.branch.master.pack_forget()
         self.status = labeled_combo(filt, "Status", ["All", "Met", "Partially Met", "Not Met", "Not Yet Assessed"], 160)
         ctk.CTkButton(filt, text="Apply", command=self.refresh, **GHOST).pack(side="left", padx=8)
 
@@ -26,7 +23,6 @@ class GaharTab:
 
         add = form_row(parent)
         add.pack(fill="x", padx=8, pady=8)
-        self.a_branch = labeled_combo(add, "Branch", list(BRANCHES), 120)
         self.a_cat = labeled_entry(add, "Category", 180)
         self.a_axis = labeled_combo(add, "Axis", ["NSR", "EQR", "Basic Requirements", "Operating Manual"], 160)
         self.a_req = labeled_entry(add, "Requirement", 280)
@@ -40,7 +36,7 @@ class GaharTab:
     def _add(self):
         self.ctx.repo.add_gahar_item(
             {
-                "branch": self.a_branch.get(),
+                "branch": self.ctx.branch,
                 "category": self.a_cat.get().strip(),
                 "axis": self.a_axis.get(),
                 "requirement": self.a_req.get().strip(),
