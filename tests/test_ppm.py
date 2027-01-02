@@ -7,7 +7,7 @@ import tempfile
 import unittest
 import urllib.parse
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from openpyxl import Workbook, load_workbook
 
@@ -301,10 +301,18 @@ class MobilePPMTests(unittest.TestCase):
             headers={"Cookie": session_cookie},
         )
         self.assertEqual(response.status, 200)
-        self.assertIn("January 2030", device_page)
         self.assertIn("Maintenance history", device_page)
         self.assertIn("?tab=details", device_page)
-        job_id = int(re.search(r"/job\?id=(\d+)", device_page).group(1))
+        self.assertIn("aria-current=\"page\">Device</a>", device_page)
+
+        response, ppm_page = self._request(
+            "GET",
+            "/device?branch=Capital&asset_id=CA-ICU-MON-001&tab=ppm",
+            headers={"Cookie": session_cookie},
+        )
+        self.assertEqual(response.status, 200)
+        self.assertIn("January 2030", ppm_page)
+        job_id = int(re.search(r"/job\?id=(\d+)", ppm_page).group(1))
 
         response, device_details = self._request(
             "GET",
@@ -335,7 +343,14 @@ class MobilePPMTests(unittest.TestCase):
         )
         self.assertEqual(response.status, 200)
         self.assertIn("CA-ICU-MON-001", tokenized_page)
-        self.assertIn("January 2030", tokenized_page)
+        self.assertIn("Device details", tokenized_page)
+        response, tokenized_ppm_page = self._request(
+            "GET",
+            qr_path + "?tab=ppm",
+            headers={"Cookie": session_cookie},
+        )
+        self.assertEqual(response.status, 200)
+        self.assertIn("January 2030", tokenized_ppm_page)
 
         response, checklist = self._request(
             "GET", f"/job?id={job_id}", headers={"Cookie": session_cookie}
@@ -441,6 +456,75 @@ class MobilePPMTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 self.access.start_ngrok()
         self.assertFalse(self.access.running)
+
+    def test_ppm_qr_survives_login_when_inventory_row_is_missing(self) -> None:
+        with get_connection(self.db) as conn:
+            conn.execute(
+                "DELETE FROM devices WHERE branch='Capital' AND asset_id='CA-ICU-MON-001'"
+            )
+            conn.commit()
+
+        self.access.public_url = "https://ppm.example"
+        qr_path = urllib.parse.urlsplit(
+            self.access.device_url("Capital", "CA-ICU-MON-001")
+        ).path
+        response, _ = self._request("GET", qr_path)
+        self.assertEqual(response.status, 303)
+        login_url = response.getheader("Location")
+
+        response, login_page = self._request("GET", login_url)
+        self.assertEqual(response.status, 200)
+        nonce_cookie = response.getheader("Set-Cookie").split(";", 1)[0]
+        nonce = re.search(r'name="nonce" value="([a-f0-9]+)"', login_page).group(1)
+        next_path = urllib.parse.parse_qs(urllib.parse.urlsplit(login_url).query)["next"][0]
+        response, _ = self._request(
+            "POST",
+            "/login",
+            urllib.parse.urlencode(
+                {
+                    "nonce": nonce,
+                    "next": next_path,
+                    "username": "mobile-tech",
+                    "password": "correct horse battery",
+                }
+            ),
+            {
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Cookie": nonce_cookie,
+            },
+        )
+        self.assertEqual(response.status, 303)
+        self.assertEqual(response.getheader("Location"), qr_path)
+        session_cookie = response.getheader("Set-Cookie").split(";", 1)[0]
+
+        response, page = self._request("GET", qr_path, headers={"Cookie": session_cookie})
+        self.assertEqual(response.status, 200)
+        self.assertIn("aria-current=\"page\">Device</a>", page)
+        self.assertIn("Device details are unavailable", page)
+        response, ppm_page = self._request(
+            "GET",
+            qr_path + "?tab=ppm",
+            headers={"Cookie": session_cookie},
+        )
+        self.assertEqual(response.status, 200)
+        self.assertIn("January 2030", ppm_page)
+
+    def test_ngrok_starts_without_a_windows_console_window(self) -> None:
+        process = MagicMock()
+        process.poll.return_value = None
+        response = MagicMock()
+        response.__enter__.return_value.read.return_value = (
+            b'{"tunnels":[{"public_url":"https://ppm.example"}]}'
+        )
+        with (
+            patch("app.mobile_ppm.subprocess.CREATE_NO_WINDOW", 0x08000000, create=True),
+            patch("app.mobile_ppm.shutil.which", return_value="ngrok"),
+            patch("app.mobile_ppm.subprocess.Popen", return_value=process) as popen,
+            patch("app.mobile_ppm.urllib.request.urlopen", return_value=response),
+        ):
+            self.assertEqual(self.access.start_ngrok(), "https://ppm.example")
+            self.assertEqual(popen.call_args.kwargs["creationflags"], 0x08000000)
+            self.access.stop()
 
 
 if __name__ == "__main__":

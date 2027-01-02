@@ -175,9 +175,9 @@ class _PPMHandler(BaseHTTPRequestHandler):
         if not isinstance(branch, str) or branch not in BRANCHES or not isinstance(asset_id, str):
             self._respond(400, _page("Device required", "<h1>Invalid device link</h1>"))
             return
-        tab = self._one(query, "tab") or "ppm"
+        tab = self._one(query, "tab") or "details"
         if tab not in {"details", "ppm", "history"}:
-            tab = "ppm"
+            tab = "details"
         with get_connection(self.server.db_path) as conn:
             device = conn.execute(
                 "SELECT * FROM devices WHERE branch=? AND asset_id=?", (branch, asset_id)
@@ -203,7 +203,7 @@ class _PPMHandler(BaseHTTPRequestHandler):
                 ).fetchall()
                 for row in jobs
             }
-        if device is None:
+        if device is None and not jobs and not events:
             self._respond(404, _page("Device not found", "<h1>Device record not found.</h1>"))
             return
 
@@ -212,8 +212,9 @@ class _PPMHandler(BaseHTTPRequestHandler):
                 json.dumps([branch, asset_id], ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             ).decode("ascii").rstrip("=")
         tabs = (("details", "Device"), ("ppm", "PPM"), ("history", "Maintenance history"))
+        device_name = (device["device"] if device else None) or asset_id
         body = (
-            f"<h1>{_escape(device['device'] or 'Device')}</h1>"
+            f"<h1>{_escape(device_name)}</h1>"
             f"<p class='muted'>{_escape(branch)} · Asset {_escape(asset_id)}</p>"
             "<nav aria-label='Device record tabs'>"
             + "".join(
@@ -225,15 +226,21 @@ class _PPMHandler(BaseHTTPRequestHandler):
         )
         excluded = {"id", "source_hash", "created_at", "updated_at"}
         if tab == "details":
-            values = [
-                (custom_fields.get(key, key.replace("_", " ").title()), device[key])
-                for key in device.keys()
-                if key not in excluded and device[key] not in (None, "")
-            ]
-            body += "<h2>Device details</h2><table>" + "".join(
-                f"<tr><th>{_escape(label)}</th><td>{_escape(value)}</td></tr>"
-                for label, value in values
-            ) + "</table>"
+            if device is None:
+                body += (
+                    "<h2>Device details</h2>"
+                    "<p class='muted'>Device details are unavailable; scheduled visits and maintenance history are still shown.</p>"
+                )
+            else:
+                values = [
+                    (custom_fields.get(key, key.replace("_", " ").title()), device[key])
+                    for key in device.keys()
+                    if key not in excluded and device[key] not in (None, "")
+                ]
+                body += "<h2>Device details</h2><table>" + "".join(
+                    f"<tr><th>{_escape(label)}</th><td>{_escape(value)}</td></tr>"
+                    for label, value in values
+                ) + "</table>"
         elif tab == "history":
             body += "<h2>Maintenance history</h2>"
             if not events:
@@ -580,6 +587,7 @@ class MobilePPMAccess:
                 command,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
         except OSError:
             self.stop()
