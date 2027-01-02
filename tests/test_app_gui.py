@@ -13,11 +13,23 @@ from app.gui.tabs import inventory_tab
 class PasswordDialogTests(unittest.TestCase):
     def test_admin_password_dialog_masks_entry(self) -> None:
         dialog = MagicMock()
-        dialog.get_input.return_value = "secret"
-        with patch.object(app.ctk, "CTkInputDialog", return_value=dialog):
-            result = app._password_dialog(None, "Admin authorization", "Enter password", mask=True)
+        entry = MagicMock()
+        entry.get.return_value = "secret"
+
+        def create_button(*_args, command, **_kwargs):
+            button = MagicMock()
+            command()
+            return button
+
+        with (
+            patch.object(app.ctk, "CTkToplevel", return_value=dialog),
+            patch.object(app.ctk, "CTkLabel"),
+            patch.object(app.ctk, "CTkEntry", return_value=entry) as create_entry,
+            patch.object(app.ctk, "CTkButton", side_effect=create_button),
+        ):
+            result = app._password_dialog(MagicMock(), "Admin authorization", "Enter password", mask=True)
         self.assertEqual(result, "secret")
-        dialog._entry.configure.assert_called_once_with(show="*")
+        create_entry.assert_called_once_with(dialog, show="*")
 
     def test_non_password_dialog_is_not_masked(self) -> None:
         dialog = MagicMock()
@@ -25,7 +37,6 @@ class PasswordDialogTests(unittest.TestCase):
         with patch.object(app.ctk, "CTkInputDialog", return_value=dialog):
             result = app._password_dialog(None, "Select worksheet", "Enter worksheet name")
         self.assertEqual(result, "Worksheet")
-        dialog._entry.configure.assert_not_called()
 
 
 class InventoryQRTests(unittest.TestCase):

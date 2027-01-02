@@ -145,8 +145,8 @@ class PPMTab:
         except (OSError, ValueError) as exc:
             mb.showerror("Monthly checklist", str(exc), parent=self.ctx.root)
 
-    def _manage_ppm_users(self) -> None:
-        if not self.authorize():
+    def _manage_ppm_users(self, *, authorized: bool = False) -> None:
+        if not authorized and not self.authorize():
             return
         dialog = ctk.CTkToplevel(self.ctx.root)
         dialog.title("Manage QR PPM users")

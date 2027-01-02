@@ -91,9 +91,28 @@ PAGE_TITLES = {
 
 
 def _password_dialog(root: ctk.CTk, title: str, prompt: str, *, mask: bool = False) -> str | None:
-    dialog = ctk.CTkInputDialog(text=prompt, title=title)
     if mask:
-        dialog._entry.configure(show="*")
+        dialog = ctk.CTkToplevel(root)
+        dialog.title(title)
+        dialog.geometry("430x190")
+        dialog.transient(root)
+        dialog.grab_set()
+        ctk.CTkLabel(dialog, text=prompt, wraplength=390).pack(padx=18, pady=(20, 10))
+        entry = ctk.CTkEntry(dialog, show="*")
+        entry.pack(fill="x", padx=18)
+        result: dict[str, str | None] = {"value": None}
+
+        def submit() -> None:
+            result["value"] = entry.get() or None
+            dialog.destroy()
+
+        ctk.CTkButton(dialog, text="Continue", command=submit).pack(anchor="e", padx=18, pady=16)
+        dialog.bind("<Return>", lambda _event: submit())
+        dialog.after(100, entry.focus_set)
+        root.wait_window(dialog)
+        return result["value"]
+
+    dialog = ctk.CTkInputDialog(text=prompt, title=title)
     value = dialog.get_input()
     return value if value else None
 
@@ -341,6 +360,14 @@ def launch_app() -> None:
         navigate("PPM schedule")
         page_instances["PPM schedule"]._import(authorized=True)
 
+    def _open_ppm_settings(section: str) -> None:
+        navigate("PPM schedule")
+        ppm_page = page_instances["PPM schedule"]
+        if section == "Checklist setup":
+            ppm_page.pages.set(section)
+        elif section == "Manage QR users":
+            ppm_page._manage_ppm_users(authorized=True)
+
     def navigate(name: str) -> None:
         nonlocal current_page
         if name == "Settings" and not _authorize(root, conn):
@@ -361,6 +388,8 @@ def launch_app() -> None:
                     on_visibility_change=_save_tab_visibility,
                     on_import_inventory=lambda: _import_excel(root, conn, ctx, authorized=True),
                     on_import_ppm=_import_ppm_plan,
+                    on_manage_qr_users=lambda: _open_ppm_settings("Manage QR users"),
+                    on_ppm_checklist_setup=lambda: _open_ppm_settings("Checklist setup"),
                     on_change_password=lambda: _change_password(root, conn, authorized=True),
                     on_check_updates=lambda button: _check_for_updates(root, button, on_close),
                 )

@@ -20,6 +20,8 @@ class SettingsTab:
         on_visibility_change,
         on_import_inventory,
         on_import_ppm,
+        on_manage_qr_users,
+        on_ppm_checklist_setup,
         on_change_password,
         on_check_updates,
     ):
@@ -46,6 +48,8 @@ class SettingsTab:
         for label, command in (
             ("Import inventory from Excel", on_import_inventory),
             ("Import PPM plan", on_import_ppm),
+            ("Manage QR users", on_manage_qr_users),
+            ("PPM checklist setup", on_ppm_checklist_setup),
             ("Change admin password", on_change_password),
         ):
             ctk.CTkButton(actions, text=label, command=command, **GHOST).pack(
