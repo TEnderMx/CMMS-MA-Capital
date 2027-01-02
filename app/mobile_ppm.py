@@ -182,6 +182,14 @@ class _PPMHandler(BaseHTTPRequestHandler):
             device = conn.execute(
                 "SELECT * FROM devices WHERE branch=? AND asset_id=?", (branch, asset_id)
             ).fetchone()
+            if device is None:
+                device = conn.execute(
+                    """SELECT * FROM devices
+                    WHERE branch=? AND serial IS NOT NULL AND trim(serial) != ''
+                    AND lower(trim(serial))=lower(trim(?))
+                    ORDER BY asset_id LIMIT 1""",
+                    (branch, asset_id),
+                ).fetchone()
             linked_asset_ids = {asset_id}
             serial = (device["serial"] if device is not None else None) or ""
             if not serial:
@@ -210,6 +218,14 @@ class _PPMHandler(BaseHTTPRequestHandler):
                         """SELECT DISTINCT asset_id FROM ppm_jobs
                         WHERE branch=? AND serial IS NOT NULL AND trim(serial) != ''
                         AND lower(trim(serial))=lower(trim(?))""",
+                        (branch, serial),
+                    )
+                )
+                linked_asset_ids.update(
+                    row["asset_id"]
+                    for row in conn.execute(
+                        """SELECT DISTINCT asset_id FROM ppm_jobs
+                        WHERE branch=? AND lower(trim(asset_id))=lower(trim(?))""",
                         (branch, serial),
                     )
                 )

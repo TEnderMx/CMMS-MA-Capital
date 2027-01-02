@@ -299,12 +299,12 @@ class MobilePPMTests(unittest.TestCase):
             conn.execute(
                 """INSERT INTO ppm_jobs(
                     branch, asset_id, serial, plan_year, scheduled_month, status
-                ) VALUES('Capital', 'CA-ICU-MON-ALT', ' ser-100 ', 2031, 7, 'Scheduled')"""
+                ) VALUES('Capital', 'SER-100', '', 2031, 7, 'Scheduled')"""
             )
             ToolkitRepository(conn).add_event(
                 {
                     "branch": "Capital",
-                    "asset_id": "CA-ICU-MON-ALT",
+                    "asset_id": "SER-100",
                     "event_date": "2031-02-15",
                     "event_type": "Calibration",
                     "issue": "Calibration completed",
@@ -328,7 +328,7 @@ class MobilePPMTests(unittest.TestCase):
 
         response, alternate_device_page = self._request(
             "GET",
-            "/device?branch=Capital&asset_id=CA-ICU-MON-ALT",
+            "/device?branch=Capital&asset_id=SER-100",
             headers={"Cookie": session_cookie},
         )
         self.assertEqual(response.status, 200)
