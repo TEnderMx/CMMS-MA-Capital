@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 
 from app.gui import app
 from app.gui.navigation_settings import load_tab_visibility, save_tab_visibility
-from app.gui.tabs import inventory_tab
+from app.gui.tabs import inventory_tab, ppm_tab
 
 
 class PasswordDialogTests(unittest.TestCase):
@@ -40,29 +40,40 @@ class PasswordDialogTests(unittest.TestCase):
 
 
 class InventoryQRTests(unittest.TestCase):
-    def test_selected_device_opens_permanent_qr_dialog_with_link_actions(self) -> None:
+    def test_selected_device_uses_shared_qr_dialog_and_link(self) -> None:
         tab = inventory_tab.InventoryTab.__new__(inventory_tab.InventoryTab)
         tab.ctx = MagicMock()
         tab.mobile_access = MagicMock()
-        tab.mobile_access.permanent_device_url.return_value = "https://ppm.example/device/token"
+        tab.mobile_access.device_qr_url.return_value = "https://ppm.example/device/token"
         tab.tree = MagicMock()
         tab.tree.selection.return_value = ("device-1",)
         tab.tree.item.return_value = ("Capital", "CA-1", "Monitor")
-        dialog = MagicMock()
-        with (
-            patch.object(inventory_tab.ctk, "CTkToplevel", return_value=dialog),
-            patch.object(inventory_tab.ctk, "CTkLabel"),
-            patch.object(inventory_tab.ctk, "CTkFrame"),
-            patch.object(inventory_tab.ctk, "CTkButton"),
-            patch.object(inventory_tab.qrcode, "make") as make_qr,
-            patch.object(inventory_tab.ImageTk, "PhotoImage"),
-        ):
-            make_qr.return_value.resize.return_value = object()
+        photo = object()
+        with patch.object(inventory_tab, "show_device_qr_dialog", return_value=photo) as show_qr:
             tab._show_qr()
-        tab.mobile_access.permanent_device_url.assert_called_once_with("Capital", "CA-1")
-        make_qr.assert_called_once_with("https://ppm.example/device/token")
-        dialog.title.assert_called_once_with("Device QR link")
-        self.assertTrue(dialog.transient.called)
+        tab.mobile_access.device_qr_url.assert_called_once_with("Capital", "CA-1")
+        show_qr.assert_called_once_with(tab.ctx.root, "Monitor · CA-1", "https://ppm.example/device/token")
+        self.assertIs(tab.qr_photo, photo)
+
+    def test_selected_ppm_visit_uses_shared_qr_dialog_and_link(self) -> None:
+        tab = ppm_tab.PPMTab.__new__(ppm_tab.PPMTab)
+        tab.ctx = MagicMock()
+        tab.ctx.repo.get_ppm_job.return_value = {
+            "branch": "Capital",
+            "asset_id": "CA-1",
+            "device": "Monitor",
+        }
+        tab.mobile_access = MagicMock()
+        tab.mobile_access.device_qr_url.return_value = "https://ppm.example/device/token"
+        tab.tree = MagicMock()
+        tab.tree.selection.return_value = ("visit-1",)
+        tab.tree.item.return_value = ("7",)
+        photo = object()
+        with patch.object(ppm_tab, "show_device_qr_dialog", return_value=photo) as show_qr:
+            tab._show_qr()
+        tab.mobile_access.device_qr_url.assert_called_once_with("Capital", "CA-1")
+        show_qr.assert_called_once_with(tab.ctx.root, "Monitor · CA-1", "https://ppm.example/device/token")
+        self.assertIs(tab.qr_photo, photo)
 
 
 class NavigationVisibilityTests(unittest.TestCase):

@@ -427,6 +427,25 @@ class MobilePPMTests(unittest.TestCase):
         url = access.permanent_device_url("Capital", "CA-ICU-MON-001")
         self.assertTrue(url.startswith("https://ppm.example/device/"))
 
+    def test_device_qr_url_is_shared_and_prefers_reserved_domain(self) -> None:
+        access = MobilePPMAccess(self.db, self.root / "ngrok_url.txt")
+        with self.assertRaisesRegex(RuntimeError, "Start phone access"):
+            access.device_qr_url("Capital", "CA-ICU-MON-001")
+        access.public_url = "https://temporary.ngrok.app"
+        temporary_url = access.device_qr_url("Capital", "CA-ICU-MON-001")
+        self.assertEqual(
+            temporary_url,
+            access.device_url("Capital", "CA-ICU-MON-001"),
+        )
+
+        access.set_stable_url("https://reserved.ngrok.app")
+        permanent_url = access.device_qr_url("Capital", "CA-ICU-MON-001")
+        self.assertTrue(permanent_url.startswith("https://reserved.ngrok.app/device/"))
+        self.assertEqual(
+            permanent_url,
+            access.permanent_device_url("Capital", "CA-ICU-MON-001"),
+        )
+
     def test_reserved_ngrok_domain_is_validated_and_persisted_locally(self) -> None:
         config_path = self.root / "settings" / "ngrok_url.txt"
         access = MobilePPMAccess(self.db, config_path)

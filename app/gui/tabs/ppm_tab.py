@@ -8,12 +8,11 @@ from datetime import date
 from pathlib import Path
 
 import customtkinter as ctk
-import qrcode
-from PIL import ImageTk
 
 from app.admin_auth import add_ppm_user, deactivate_ppm_user, list_ppm_users
 from app.config import BRANCHES, DB_PATH
 from app.gui.tabs.context import AppContext
+from app.gui.device_qr import show_device_qr_dialog
 from app.gui.theme import COLORS, DANGER_GHOST, GHOST
 from app.gui.ui_helpers import labeled_combo, labeled_entry, make_tree
 from app.mobile_ppm import MobilePPMAccess
@@ -243,26 +242,15 @@ class PPMTab:
             mb.showerror("PPM visit", "The selected visit no longer exists.", parent=self.ctx.root)
             return
         try:
-            url = self.mobile_access.device_url(job["branch"], job["asset_id"])
-        except RuntimeError as exc:
+            url = self.mobile_access.device_qr_url(job["branch"], job["asset_id"])
+        except (RuntimeError, ValueError) as exc:
             mb.showerror("Phone PPM", str(exc), parent=self.ctx.root)
             return
-        image = qrcode.make(url).resize((260, 260))
-        self.qr_photo = ImageTk.PhotoImage(image)
-        dialog = ctk.CTkToplevel(self.ctx.root)
-        dialog.title("Device QR link")
-        dialog.geometry("330x390")
-        dialog.transient(self.ctx.root)
-        ctk.CTkLabel(dialog, text=f"{job['device']} · {job['asset_id']}", wraplength=290).pack(padx=12, pady=(14, 4))
-        ctk.CTkLabel(dialog, text="Scan to open this device’s PPM visits", text_color=COLORS["muted_text"]).pack(pady=2)
-        ctk.CTkLabel(dialog, image=self.qr_photo, text="").pack(pady=8)
-        ctk.CTkButton(dialog, text="Copy link", command=lambda: self._copy_url(url, dialog)).pack(pady=(0, 12))
-
-    @staticmethod
-    def _copy_url(url: str, dialog: ctk.CTkToplevel) -> None:
-        dialog.clipboard_clear()
-        dialog.clipboard_append(url)
-        mb.showinfo("Device QR link", "Link copied.", parent=dialog)
+        self.qr_photo = show_device_qr_dialog(
+            self.ctx.root,
+            f"{job['device']} · {job['asset_id']}",
+            url,
+        )
 
     def _complete_selected(self) -> None:
         job_id = self._selected()

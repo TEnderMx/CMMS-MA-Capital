@@ -619,6 +619,17 @@ class MobilePPMAccess:
             raise ValueError("A valid branch and asset ID are required for a device link.")
         return f"{self.public_url}/device/{self._device_token(branch, asset_id)}"
 
+    def device_qr_url(self, branch: str, asset_id: str) -> str:
+        if branch not in BRANCHES or not asset_id:
+            raise ValueError("A valid branch and asset ID are required for a device link.")
+        base_url = self.stable_url or self.public_url
+        if not base_url:
+            raise RuntimeError(
+                "Start phone access or configure a reserved HTTPS ngrok domain in Settings "
+                "to create a device QR code."
+            )
+        return f"{base_url}/device/{self._device_token(branch, asset_id)}"
+
     def permanent_device_url(self, branch: str, asset_id: str) -> str:
         if not self.stable_url:
             raise RuntimeError(

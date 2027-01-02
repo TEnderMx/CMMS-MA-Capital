@@ -16,7 +16,7 @@ def _escape(value: object) -> str:
 
 def _qr_data(row, mobile_access: MobilePPMAccess | None) -> str:
     payload = (
-        mobile_access.permanent_device_url(row["branch"], row["asset_id"])
+        mobile_access.device_qr_url(row["branch"], row["asset_id"])
         if mobile_access is not None
         else ""
     )
